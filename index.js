@@ -2,7 +2,7 @@
  * SSH 保险库插件 —— 让智能体通过别名使用 SSH，同时把主机地址、端口、账号与口令
  * 全部保存在加密保险库中。
  *
- * 暴露四个模型面向工具：
+ * SSH 主机工具：
  * - `ssh_hosts`    管理保险库里的主机（列出 / 查看 / 新增 / 修改 / 删除）
  * - `ssh_run`      在已保存主机上执行命令，可选后台运行
  * - `ssh_transfer` 在本地与主机之间传文件
@@ -11,10 +11,28 @@
  * @module dsh-ssh-vault
  */
 
-import { mkdir, readFile } from 'node:fs/promises'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
+import { changeAuth, hostOptions, jumpChain, selectHosts } from './lib/hosts.js'
+import { createIdentityManager, deployScript, generateKey, verifyLocalKey } from './lib/identity.js'
+import { copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
+import { openTerminal } from './lib/terminal.js'
+import { Audit, LiveOutput, runBatch } from './lib/operations.js'
 import { registerSshJob } from './lib/background.js'
 import { Diagnostics } from './lib/diagnostics.js'
+import {
+  DEFAULT_PORTS,
+  MAX_BATCH_FILES,
+  SITE_PROTOCOLS,
+  buildSftpBatchLines,
+  normalizeFtpsMode,
+  normalizeProtocol,
+  resolveRemotePath,
+  runCurl,
+  runSftp,
+  sitePort,
+} from './lib/ftp.js'
 import { LOCALE_SETTINGS_NAMESPACE, applyPreference, onLocaleChange, readLocalePreference, t } from './lib/i18n.js'
 import { assertSupportedPlatform } from './lib/platform.js'
 import {
@@ -23,6 +41,7 @@ import {
   buildSudoProbeCommand,
   buildWaitScript,
   ensureAskpass,
+  jumpRoute,
   looksLikeNaturalLanguage,
   parseExitStatus,
   parseProbeFacts,
@@ -37,11 +56,11 @@ import {
 import {
   TunnelManager,
   buildSshdProbeCommand,
+  checkForwards,
   diagnoseForwarding,
-  parseForward,
   parseSshdForwarding,
 } from './lib/tunnel.js'
-import { API_PREFIX, SETTINGS_PROBE_TIMEOUT_MS, createVaultApi } from './lib/vault-api.js'
+import { API_PREFIX, SETTINGS_PROBE_TIMEOUT_MS, createVaultApi, hardenFilePermissions } from './lib/vault-api.js'
 import { Vault, defaultVaultDir, maskHost, maskUser } from './lib/vault.js'
 import { createVmControlCompat } from './lib/vm-control-compat.js'
 
@@ -147,7 +166,7 @@ function describeHost(record, reveal) {
   const source = typeof record.bindAddress === 'string' && record.bindAddress.length > 0 ? ` via ${record.bindAddress}` : ''
   const tags = Array.isArray(record.tags) && record.tags.length > 0 ? `  [${record.tags.join(', ')}]` : ''
   const note = typeof record.description === 'string' && record.description.length > 0 ? `  — ${record.description}` : ''
-  return `- ${record.alias}  (${endpoint}, ${account}, ${auth}${source})${tags}${note}`
+  return `- ${record.alias}  (${endpoint}, ${account}, ${auth}${source}${record.jump ? ` jump=${record.jump}` : ''})${tags}${note}`
 }
 
 /** 失败类别 → 文案键；渲染时给失败结果加一行分类标签。 */
@@ -277,6 +296,8 @@ export function apply(ctx, config = {}) {
   const sshConfigFile = typeof config.sshConfigFile === 'string' && config.sshConfigFile.length > 0
     ? config.sshConfigFile
     : undefined
+  const live = new LiveOutput()
+  const audit = new Audit(join(vaultDir, 'audit'), config.audit === true)
   const revealByDefault = config.maskHostAddress === false
   // 输出溢出的落地目录：默认放在保险库下的 outputs/，与密文、known_hosts 同处一地，
   // 不散落到用户的临时目录里。响应里只给摘要与路径，完整内容在这里。
@@ -314,6 +335,9 @@ export function apply(ctx, config = {}) {
    */
   const traceTool = (toolName, execute) => async (args, exec) => {
     try {
+      if (['ssh_run', 'ssh_transfer', 'ftp', 'ssh_probe'].includes(toolName)) {
+        return await live.run(exec?.callId, (preview) => execute(args, { ...exec, preview }))
+      }
       return await execute(args, exec)
     } catch (error) {
       diagnostics.error(`tool:${toolName}`, error, {
@@ -343,17 +367,22 @@ export function apply(ctx, config = {}) {
     },
   })
   ctx.effect(() => () => {
-    void tunnelManager.dispose()
+    return tunnelManager.dispose()
   }, 'ssh-vault: close tunnels')
 
   const vault = new Vault({
     dir: vaultDir,
     keyProtection,
     masterPassword: config.masterPassword,
-    // 安全边界降级这类警告也归开关管：关掉日志就不再往宿主 logger 里写，
-    // 但「密钥保护方式」仍会出现在设置页与工具结果里，信息并没有消失。
-    logger: diagnostics.logger,
+    idleLockMs: config.idleLockMs,
+    onLock: async () => {
+      generatedKeys.clear()
+      savedTunnels.clear()
+      await Promise.all(tunnelManager.list().map(({ id }) => tunnelManager.stop({ id })))
+    },
   })
+
+  ctx.effect(() => () => vault.dispose(), 'ssh-vault: clear key cache')
 
   // —— 与同目录下 dsh-vm-control 的兼容层 ——
   //
@@ -437,8 +466,11 @@ export function apply(ctx, config = {}) {
     ? config.knownHostsFile
     : vault.knownHostsPath
 
-  /** 本次插件实例内缓存的 askpass 路径。 */
-  let askpassPath
+  /** 非 ASCII 保险库路径时专用的临时 askpass 目录。 */
+  let helperDir
+  ctx.effect(() => () => {
+    if (helperDir) void rm(helperDir, { recursive: true, force: true }).catch(() => {})
+  }, 'ssh-vault: temporary askpass helper')
   /** 串行化 askpass 文件的准备过程。 */
   let askpassReady
 
@@ -448,10 +480,14 @@ export function apply(ctx, config = {}) {
    */
   const prepare = () => {
     if (askpassReady === undefined) {
-      askpassReady = vault.ensureDir().then((dir) => ensureAskpass(dir)).then((p) => {
-        askpassPath = p
-        return p
-      })
+      askpassReady = vault.ensureDir().then(async (dir) => {
+        // Windows OpenSSH may fail to launch a .cmd whose path contains non-ASCII characters.
+        if (/[^\x20-\x7e]/.test(dir)) {
+          helperDir = await mkdtemp(join(tmpdir(), 'dsh-askpass-'))
+          dir = helperDir
+        }
+        return ensureAskpass(dir)
+      }).catch((error) => { askpassReady = undefined; throw error })
     }
     return askpassReady
   }
@@ -507,6 +543,7 @@ export function apply(ctx, config = {}) {
    */
   const resolveSudoPassword = async (record) => {
     if (typeof record.sudoPassword === 'string' && record.sudoPassword.length > 0) return { value: record.sudoPassword }
+    if (record.auth?.type !== 'password') return { value: undefined }
     try {
       return await resolveSecret(record)
     } catch {
@@ -546,6 +583,24 @@ export function apply(ctx, config = {}) {
     const { value: secret, note: secretNote } = await resolveSecret(record)
     if (outputDirReady === undefined) outputDirReady = mkdir(outputDir, { recursive: true }).catch(() => undefined)
     await outputDirReady
+    if (record.jump) {
+      const hops = []
+      let target = record
+      for (const hop of jumpChain(record, new Map((await vault.list()).map((h) => [h.alias, h])))) {
+        const { value, note } = await resolveSecret(hop)
+        if (note) extraNotes = [...(extraNotes ?? []), note]
+        const destination = `${target.host.includes(':') ? `[${target.host}]` : target.host}:${target.port}`
+        hops.push({
+          record: {
+            ...hostOptions(hop), alias: hop.alias, host: hop.host, username: hop.username,
+            bindAddress: hop.bindAddress, auth: { type: hop.auth?.type, privateKeyPath: hop.auth?.privateKeyPath },
+          },
+          secret: value, destination,
+        })
+        target = hop
+      }
+      record = { ...record, [jumpRoute]: { hops, askpassPath: askpass, knownHostsPath, sshConfigFile, sshExecutable, connectTimeoutSec } }
+    }
     const safeAlias = String(record.alias).replace(/[^\w.-]/g, '_')
     return {
       record,
@@ -559,7 +614,7 @@ export function apply(ctx, config = {}) {
       sshConfigFile,
       sshExecutable,
       scpExecutable,
-      outputBase: join(outputDir, `${safeAlias}-${Date.now().toString(36)}`),
+      outputBase: join(outputDir, `${safeAlias}-${Date.now().toString(36)}-${crypto.randomUUID()}`),
       extraNotes: [
         ...(secretNote !== undefined ? [secretNote] : []),
         ...(Array.isArray(extraNotes) ? extraNotes : []),
@@ -627,6 +682,39 @@ export function apply(ctx, config = {}) {
   // 长任务会把该主机上所有后续调用堵死。
   /** alias -> 队尾 Promise */
   const hostQueues = new Map()
+  const identities = createIdentityManager(knownHostsPath)
+  const identity = async (args, signal) => withHostLock(args.alias, async () => {
+    const record = await requireHost(args.alias)
+    return identities(record, args, signal)
+  })
+
+  // The UI can deploy only a key it generated in this plugin instance, to that same saved host.
+  const generatedKeys = new Map()
+  const manageKey = async ({ action, alias, type, passphrase, fingerprint, confirm }) => withHostLock(alias, async () => {
+    const host = await requireHost(alias)
+    if (action === 'generate') {
+      const key = await generateKey(vaultDir, type, passphrase, await prepare(), hardenFilePermissions)
+      generatedKeys.set(alias, { ...key, updatedAt: host.updatedAt })
+      return key
+    }
+    const key = generatedKeys.get(alias)
+    if (action !== 'deploy' || confirm !== true || !key || key.fingerprint !== fingerprint || host.updatedAt !== key.updatedAt) {
+      throw new Error('Generate a key for this host and confirm its fingerprint before deploying.')
+    }
+    if (typeof passphrase !== 'string' || !passphrase) throw new Error('Key passphrase required.')
+    if (shellKind(pickShell(host.shell)) !== 'posix') throw new Error('Deployment requires a POSIX shell.')
+    const connection = await connectionFor(host, 30000)
+    await verifyLocalKey(key, passphrase, connection.askpassPath)
+    const deployed = await runRemote({ ...connection, command: deployScript(key.publicKey) })
+    if (deployed.exitCode !== 0) throw new Error('Could not install the public key. Check remote file permissions.')
+    const verified = await runRemote({
+      ...connection, secret: passphrase,
+      record: { ...connection.record, auth: { type: 'key', privateKeyPath: key.privateKeyPath } },
+      command: 'true',
+    })
+    if (verified.exitCode !== 0) throw new Error('Public key written, but key login failed. Original authentication is unchanged.')
+    return { verified: true }
+  })
 
   /**
    * 在同一主机的串行队列里执行任务。
@@ -638,7 +726,9 @@ export function apply(ctx, config = {}) {
     const previous = hostQueues.get(alias) ?? Promise.resolve()
     // 前一个任务的成败不影响后一个入队，队列只负责排序。
     const next = previous.catch(() => {}).then(task)
-    hostQueues.set(alias, next.catch(() => {}))
+    const tail = next.catch(() => {})
+    hostQueues.set(alias, tail)
+    tail.then(() => { if (hostQueues.get(alias) === tail) hostQueues.delete(alias) })
     return next
   }
 
@@ -648,20 +738,22 @@ export function apply(ctx, config = {}) {
    * @param signal - 工具调用的取消信号。
    * @returns 面向模型的文本。
    */
-  const runForeground = async (spec, signal) => {
-    const result = await withHostLock(spec.record.alias, () => runRemote({ ...spec, signal }))
+  const runForeground = async (spec, exec) => {
+    const { signal } = exec
+    const result = await withHostLock(spec.record.alias, () => audit.track('ssh_run', spec.record.alias, 'run', exec.agent?.id,
+      () => runRemote({ ...spec, signal, onData: exec.preview })))
     if (result.aborted) {
       const error = new Error(t('msg.cancelledWithOutput', { output: renderRun(result) }))
       error.name = 'AbortError'
       throw error
     }
-    return renderRun(result)
+    return { ok: result.exitCode === 0 && !result.timedOut, text: renderRun(result) }
   }
 
   ctx.effect(() => ctx.tools.register(registerTool({
     name: 'ssh_hosts',
     description: 'Manage the encrypted SSH vault that stores host address, port, account, and password. '
-      + 'Actions: list, show, add, update, remove. Passwords are never returned; addresses and accounts are '
+      + 'Actions: list, show, add, update, remove, known, scan, trust, forget, audit. Passwords are never returned; addresses and accounts are '
       + 'masked unless reveal is true. Work with host aliases everywhere else — the vault is what makes them resolvable.',
     parameters: {
       type: 'object',
@@ -669,9 +761,20 @@ export function apply(ctx, config = {}) {
       properties: {
         action: {
           type: 'string',
-          enum: ['list', 'show', 'add', 'update', 'remove'],
-          description: 'list returns every saved host; show details one host; add creates one; update changes fields of an existing one; remove deletes it.',
+          enum: ['list', 'show', 'add', 'update', 'remove', 'audit', 'known', 'scan', 'trust', 'forget'],
+          description: 'audit shows up to 50 recent operations (optional alias filter); list returns every saved host; show details one host; add creates one; update changes fields of an existing one; remove deletes it.',
         },
+        fingerprint: { type: 'string', description: 'Exact out-of-band verified SHA256 fingerprint for trust or forget. known lists stored keys, scan compares untrusted live keys.' },
+        confirm: { type: 'boolean', description: 'Only for explicitly confirmed trust or forget.' },
+        authType: { type: 'string', enum: ['agent', 'password', 'key'], description: 'agent clears saved login credentials and uses OpenSSH public key authentication.' },
+        jump: { type: 'string', description: 'Vault alias of the next jump host. Empty string for direct connections.' },
+        hostKeyPolicy: { type: 'string', enum: ['strict', 'accept-new'], description: 'strict requires a previously trusted host key.' },
+        connectTimeoutSec: { type: 'integer', minimum: 1, maximum: 600 },
+        serverAliveInterval: { type: 'integer', minimum: 0, maximum: 3600 },
+        serverAliveCountMax: { type: 'integer', minimum: 1, maximum: 100 },
+        compression: { type: 'boolean' },
+        tag: { type: 'string', description: 'Exact tag filter for list.' },
+        query: { type: 'string', description: 'Search alias, description and tags on list.' },
         alias: {
           type: 'string',
           description: 'Short name other SSH tools use to address this host. Required for show, add, update, and remove.',
@@ -739,12 +842,20 @@ export function apply(ctx, config = {}) {
       },
       required: ['action'],
     },
-    execute: async (args) => {
+    execute: async (args, exec) => {
       const action = typeof args.action === 'string' ? args.action : 'list'
+      if (['known', 'scan', 'trust', 'forget'].includes(action)) {
+        return JSON.stringify(await identity(args, exec?.signal), null, 2)
+      }
       const reveal = args.reveal === true || (args.reveal === undefined && revealByDefault)
+      if (action === 'audit') {
+        if (vault.locked) throw new Error(t('vault.masterPasswordMissing'))
+        return audit.recent(args.alias)
+      }
       if (action === 'list') {
-        const hosts = await vault.list()
+        const hosts = selectHosts(await vault.list(), args)
         if (hosts.length === 0) {
+          if (args.tag !== undefined || args.query) return 'No matching SSH hosts.'
           return `SSH vault is empty (${vaultDir}). Add a host with ssh_hosts action=add.`
         }
         return [
@@ -758,6 +869,7 @@ export function apply(ctx, config = {}) {
           `alias: ${record.alias}`,
           `address: ${reveal ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`}`,
           `account: ${reveal ? record.username : maskUser(record.username)}`,
+          ...Object.entries(hostOptions(record)).filter(([k]) => k !== 'port').map(([k, v]) => `${k}: ${v}`),
           `auth: ${record.auth?.type ?? 'agent'}`,
           ...(record.auth?.type === 'key' ? [`privateKey: ${record.auth.privateKeyPath}`, `keyPassphrase: ${record.auth.passphrase ? 'set' : 'none'}`] : []),
           ...(record.auth?.type === 'password' ? [`password: ${record.auth.password ? 'set (stored encrypted)' : 'missing'}`] : []),
@@ -803,6 +915,7 @@ export function apply(ctx, config = {}) {
         }
         const next = {
           ...base,
+          ...hostOptions(args),
           alias: args.alias,
           host: args.host ?? base.host,
           port: Number.isFinite(args.port) ? args.port : base.port,
@@ -812,26 +925,11 @@ export function apply(ctx, config = {}) {
           ...(args.tags !== undefined ? { tags: args.tags } : {}),
           ...(args.bindAddress !== undefined ? { bindAddress: args.bindAddress } : {}),
         }
-        if (args.credentialRef !== undefined && args.credentialRef !== null) {
-          next.credentialRef = args.credentialRef
-          // 改由凭据存储提供口令后，保险库里不再保留口令副本。
-          if (next.auth?.type === 'password' && next.auth.password !== undefined) {
-            next.auth = { type: 'password' }
-          }
-        }
-        if (args.sudoPassword !== undefined && args.sudoPassword !== null) {
-          next.sudoPassword = args.sudoPassword
-        }
-        if (args.privateKeyPath !== undefined && args.privateKeyPath !== null) {
+        changeAuth(next, args)
+        if (args.sudoPassword != null) next.sudoPassword = args.sudoPassword
+        if (args.privateKeyPath != null) {
           const problem = await inspectPrivateKey(args.privateKeyPath)
           if (problem !== undefined) throw new Error(problem)
-          next.auth = { type: 'key', privateKeyPath: args.privateKeyPath, ...(args.passphrase !== undefined ? { passphrase: args.passphrase } : {}) }
-          delete next.credentialRef
-        } else if (args.password !== undefined && args.password !== null) {
-          next.auth = { type: 'password', password: args.password }
-          delete next.credentialRef
-        } else if (existing === undefined && args.credentialRef !== undefined) {
-          next.auth = { type: 'password' }
         }
         if (typeof next.host !== 'string' || next.host.length === 0) {
           throw new Error('host is required when creating a host.')
@@ -852,12 +950,12 @@ export function apply(ctx, config = {}) {
     },
   })))
 
-  ctx.effect(() => ctx.tools.register(registerTool({
+  const runTool = {
     name: 'ssh_run',
     terminal: true,
-    presentCall: (args) => terminalCall(args.command, args.host),
+    presentCall: (args) => terminalCall(args.command ?? args.command_array?.join(' ') ?? 'wait_for', args.host ?? args.hosts?.join(', ') ?? args.tag),
     presentResult: (_args, result) => terminalResult(result),
-    description: 'Run a shell command on a saved SSH host and return its stdout and stderr. '
+    description: 'Choose exactly one of host, hosts or tag. Run a shell command on each selected SSH host and return its stdout and stderr. '
       + 'The command runs through the remote shell named in the host record (bash by default, cmd or powershell for '
       + 'Windows targets). The connection address, account, and password come from the encrypted vault, so refer to the '
       + 'host by alias only. A non-zero remote exit is reported as an [exit code: N] marker rather than an error. '
@@ -873,6 +971,9 @@ export function apply(ctx, config = {}) {
           type: 'string',
           description: 'Alias of a host saved in the SSH vault.',
         },
+        hosts: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 64, description: 'Run on these saved aliases, once per host.' },
+        tag: { type: 'string', description: 'Run on all saved hosts with this exact tag (max 64).' },
+        concurrency: { type: 'integer', minimum: 1, maximum: 8, description: 'Parallel hosts for a batch, default 4.' },
         command: {
           type: 'string',
           description: 'Shell command to run on the remote host, written for that host\'s shell. Omit when command_array is given.',
@@ -972,98 +1073,114 @@ export function apply(ctx, config = {}) {
             + 'connection: the remote process survives a dropped link or a cancelled call, and you can inspect it later.',
         },
       },
-      required: ['host'],
     },
     execute: async (args, exec) => {
-      const wantsWait = args.wait_for !== undefined && args.wait_for !== null
-      const commandArray = Array.isArray(args.command_array) && args.command_array.length > 0 ? args.command_array : undefined
-      const commandText = typeof args.command === 'string' && args.command.trim().length > 0 ? args.command : undefined
-      if (wantsWait === false && commandArray === undefined && commandText === undefined) {
-        throw new Error('command (or command_array) must be a non-empty value, unless wait_for is given.')
+      if ([args.host, args.hosts, args.tag].filter((item) => item !== undefined).length !== 1) {
+        throw new Error('Choose exactly one of host, hosts or tag.')
       }
-      if (commandArray !== undefined && commandText !== undefined) {
-        throw new Error('Pass either command or command_array, not both.')
+      if (args.host !== undefined) {
+        const result = await runOne(args, exec)
+        return result.text
       }
-      // wait_for 与 detach 都会重写远端脚本，不接受数组形态。
-      if ((wantsWait === true || args.detach === true) && commandText === undefined) {
-        throw new Error('wait_for and detach need a command string, not command_array.')
-      }
-      const record = await requireHost(args.host)
-      const notes = []
-      const workdir = typeof args.workdir === 'string' && args.workdir.trim().length > 0 ? args.workdir.trim() : undefined
-
-      // 手写 `sudo -S`：提醒一次，口令其实不必进命令文本。
-      if (args.sudo !== true && typeof args.command === 'string' && /sudo\s+-S/.test(args.command)) {
-        notes.push(t('note.sudoInline'))
-      }
-
-      // 会改账户或锁定策略的命令：先把风险说清楚，再执行。
-      if (typeof args.command === 'string'
-        && /net\s+accounts|account\s*lockout|lockout\s*threshold|net\s+user\s+\S+\s+\/active:no|usermod\s+-L|passwd\s+-l|faillock/i.test(args.command)) {
-        notes.push(t('note.accountLockRisk'))
-      }
-
-      const sudoPlan = await resolveSudoPlan(args, record)
-
-      // 等待条件与远端脱离都只是「换一段远端脚本」，其余流程完全一致。
-      let command = commandText
-      let callTimeoutMs = normalizeTimeout(args.timeoutMs)
-      if (wantsWait) {
-        const waitTimeoutMs = Number.isFinite(args.wait_for.timeoutMs) ? args.wait_for.timeoutMs : 600000
-        command = buildWaitScript({
-          path: args.wait_for.path,
-          regex: args.wait_for.regex,
-          timeoutMs: waitTimeoutMs,
-          intervalMs: args.wait_for.intervalMs,
-        })
-        // 别让调用自身的超时先于等待条件生效。
-        callTimeoutMs = Math.min(waitTimeoutMs + 15000, MAX_TIMEOUT_MS)
-      } else if (args.detach === true) {
-        command = buildDetachScript({
-          command: args.command,
-          token: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
-        })
-      }
-
-      if (args.run_in_background === true) {
-        const registry = ctx.get('jobs')
-        if (registry === undefined) {
-          throw new Error(t('err.jobsUnavailable'))
-        }
-        const connection = await connectionFor(record, 0, args.bindAddress, notes)
-        let jobId
-        try {
-          jobId = registerSshJob(registry, {
-            ...connection,
-            command,
-            commandArray,
-            sudoMode: sudoPlan.mode,
-            sudoPassword: sudoPlan.password,
-            loginShell: args.login_shell === true,
-            workdir,
-            shell: args.shell,
-          }, { owner: exec.agent?.id })
-        } catch (error) {
-          throw new Error(t('err.backgroundRegister', {
-            message: error instanceof Error ? error.message : String(error),
-          }))
-        }
-        return `started background job ${jobId}\n`
-          + `The command keeps running on ${record.alias}. Read newer output with job_output and stop it with job_kill.`
-      }
-      const connection = await connectionFor(record, callTimeoutMs, args.bindAddress, notes)
-      return runForeground({
-        ...connection,
-        command,
-        commandArray,
-        sudoMode: sudoPlan.mode,
-        sudoPassword: sudoPlan.password,
-        loginShell: args.login_shell === true,
-        workdir,
-        shell: args.shell,
-      }, exec.signal)
+      if (args.run_in_background || args.detach) throw new Error('Batch runs must stay in the foreground.')
+      if (args.tag !== undefined && !args.tag.trim()) throw new Error('An empty tag cannot select hosts.')
+      const aliases = args.tag !== undefined ? selectHosts(await vault.list(), { tag: args.tag }).map((h) => h.alias) : args.hosts
+      return runBatch(aliases, args.concurrency, exec.signal, (host) => runOne({ ...args, host }, {
+        ...exec, preview: (text) => exec.preview?.(`[${host}] ${text}`),
+      }))
     },
-  })))
+  }
+
+  const runOne = async (args, exec) => {
+    const wantsWait = args.wait_for !== undefined && args.wait_for !== null
+    const commandArray = Array.isArray(args.command_array) && args.command_array.length > 0 ? args.command_array : undefined
+    const commandText = typeof args.command === 'string' && args.command.trim().length > 0 ? args.command : undefined
+    if (wantsWait === false && commandArray === undefined && commandText === undefined) {
+      throw new Error('command (or command_array) must be a non-empty value, unless wait_for is given.')
+    }
+    if (commandArray !== undefined && commandText !== undefined) {
+      throw new Error('Pass either command or command_array, not both.')
+    }
+    // wait_for 与 detach 都会重写远端脚本，不接受数组形态。
+    if ((wantsWait && commandArray) || (args.detach === true && commandText === undefined)) {
+      throw new Error('wait_for and detach need a command string, not command_array.')
+    }
+    const record = await requireHost(args.host)
+    const notes = []
+    const workdir = typeof args.workdir === 'string' && args.workdir.trim().length > 0 ? args.workdir.trim() : undefined
+
+    // 手写 `sudo -S`：提醒一次，口令其实不必进命令文本。
+    if (args.sudo !== true && typeof args.command === 'string' && /sudo\s+-S/.test(args.command)) {
+      notes.push(t('note.sudoInline'))
+    }
+
+    // 会改账户或锁定策略的命令：先把风险说清楚，再执行。
+    if (typeof args.command === 'string'
+      && /net\s+accounts|account\s*lockout|lockout\s*threshold|net\s+user\s+\S+\s+\/active:no|usermod\s+-L|passwd\s+-l|faillock/i.test(args.command)) {
+      notes.push(t('note.accountLockRisk'))
+    }
+
+    const sudoPlan = await resolveSudoPlan(args, record)
+
+    // 等待条件与远端脱离都只是「换一段远端脚本」，其余流程完全一致。
+    let command = commandText
+    let callTimeoutMs = normalizeTimeout(args.timeoutMs)
+    if (wantsWait) {
+      const waitTimeoutMs = Number.isFinite(args.wait_for.timeoutMs) ? args.wait_for.timeoutMs : 600000
+      command = buildWaitScript({
+        path: args.wait_for.path,
+        regex: args.wait_for.regex,
+        timeoutMs: waitTimeoutMs,
+        intervalMs: args.wait_for.intervalMs,
+      })
+      // 别让调用自身的超时先于等待条件生效。
+      callTimeoutMs = Math.min(waitTimeoutMs + 15000, MAX_TIMEOUT_MS)
+    } else if (args.detach === true) {
+      command = buildDetachScript({
+        command: args.command,
+        token: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
+      })
+    }
+
+    if (args.run_in_background === true) {
+      const registry = ctx.get('jobs')
+      if (registry === undefined) {
+        throw new Error(t('err.jobsUnavailable'))
+      }
+      const connection = await connectionFor(record, 0, args.bindAddress, notes)
+      let jobId
+      try {
+        jobId = registerSshJob(registry, {
+          ...connection,
+          command,
+          commandArray,
+          sudoMode: sudoPlan.mode,
+          sudoPassword: sudoPlan.password,
+          loginShell: args.login_shell === true,
+          workdir,
+          shell: args.shell,
+        }, { owner: exec.agent?.id, runner: (spec) => audit.track('ssh_run', record.alias, 'background', exec.agent?.id, () => runRemote(spec)) })
+      } catch (error) {
+        throw new Error(t('err.backgroundRegister', {
+          message: error instanceof Error ? error.message : String(error),
+        }))
+      }
+      return { text: `started background job ${jobId}\n`
+        + `The command keeps running on ${record.alias}. Read newer output with job_output and stop it with job_kill.` }
+    }
+    const connection = await connectionFor(record, callTimeoutMs, args.bindAddress, notes)
+    return runForeground({
+      ...connection,
+      command,
+      commandArray,
+      sudoMode: sudoPlan.mode,
+      sudoPassword: sudoPlan.password,
+      loginShell: args.login_shell === true,
+      workdir,
+      shell: args.shell,
+    }, exec)
+  }
+  ctx.effect(() => ctx.tools.register(registerTool(runTool)))
 
   ctx.effect(() => ctx.tools.register(registerTool({
     name: 'ssh_transfer',
@@ -1101,6 +1218,9 @@ export function apply(ctx, config = {}) {
           type: 'boolean',
           description: 'Copy directories recursively. Required for a directory on either side.',
         },
+        ...transferOptions,
+        verify: { type: 'boolean', description: 'Verify single file with SHA-256 after copy (POSIX sha256sum or PowerShell Get-FileHash). Use exact file paths.' },
+        run_in_background: { type: 'boolean', description: 'Start as a cancellable host job.' },
         flatten: {
           type: 'boolean',
           description: 'Only for recursive copies. Default true: copy the contents of the source directory into the target directory, '
@@ -1152,6 +1272,7 @@ export function apply(ctx, config = {}) {
     },
     execute: async (args, exec) => {
       const record = await requireHost(args.host)
+      validateTransfer(args)
       const wantsSudo = args.sudo === true
       // flatten 只对目录传输有意义；显式传了却没用 recursive 时直接报错，
       // 免得调用方以为已经合并、实际只传了一个文件。
@@ -1171,7 +1292,9 @@ export function apply(ctx, config = {}) {
       }
       const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
       const sudoResolved = wantsSudo ? await resolveSudoPassword(record) : { value: undefined }
-      const result = await withHostLock(record.alias, () => transferFile({
+      const spec = {
+        resume: args.resume === true, retries: args.retries, limitKbps: args.limit_kbps, verify: args.verify === true,
+        sftpExecutable: config.sftpExecutable ?? 'sftp',
         ...connection,
         direction: args.direction,
         local,
@@ -1185,8 +1308,15 @@ export function apply(ctx, config = {}) {
         owner: args.owner,
         preserveMode: args.preserve_mode === true,
         shell: args.shell,
-        signal: exec.signal,
-      }))
+      }
+      const runner = (options) => audit.track('ssh_transfer', record.alias, args.direction, exec.agent?.id, () => transferFile(options))
+      if (args.run_in_background) {
+        const registry = ctx.get('jobs')
+        if (!registry) throw new Error(t('err.jobsUnavailable'))
+        const id = registerSshJob(registry, { ...spec, command: args.direction }, { owner: exec.agent?.id, runner })
+        return `started background job ${id}\nRead progress with job_output and stop it with job_kill.`
+      }
+      const result = await withHostLock(record.alias, () => runner({ ...spec, signal: exec.signal, onData: exec.preview }))
       if (result.aborted) {
         throw new Error(t('err.transferCancelled', { stderr: result.stderr?.trim() ?? '' }))
       }
@@ -1201,6 +1331,779 @@ export function apply(ctx, config = {}) {
       const incomplete = result.timedOut === true ? t('err.incompleteTimeout') : undefined
       return [incomplete, head, detail, ...(categoryKey === undefined ? [] : [t(categoryKey)]), ...notes, ...exitStatusMarkers(result)]
         .filter((line) => typeof line === 'string' && line.length > 0).join('\n')
+    },
+  })))
+
+  // ————————————————————————————————————————————————————————————
+  // FTP / FTPS / SFTP
+  // ————————————————————————————————————————————————————————————
+  //
+  // 与 SSH 主机分表存放（`vault.sites`）：同一台机器的 SFTP 端点和它的 SSH 记录
+  // 可以有同一个别名而不互相覆盖。凭据同样整体加密，工具输出里的地址与账号默认脱敏。
+
+  /**
+   * FTP 站点记录的单行摘要。
+   * @param site - 站点记录。
+   * @param reveal - 是否显示完整地址与账号。
+   * @returns 面向模型的摘要行。
+   */
+  const describeSite = (site, reveal) => {
+    const endpoint = reveal ? `${site.host}:${sitePort(site)}` : `${maskHost(site.host)}:${sitePort(site)}`
+    const account = reveal ? site.username : maskUser(site.username)
+    const proto = site.protocol === 'ftps' ? `ftps:${site.ftpsMode ?? 'explicit'}` : site.protocol
+    const auth = site.auth?.type ?? 'password'
+    const root = typeof site.rootPath === 'string' && site.rootPath.length > 0 ? `  root=${site.rootPath}` : ''
+    const flags = site.insecure === true ? '  [insecure]' : ''
+    const note = typeof site.description === 'string' && site.description.length > 0 ? `  — ${site.description}` : ''
+    return `- ${site.alias}  (${endpoint}, ${account}, ${proto}, ${auth}${root})${flags}${note}`
+  }
+
+  /**
+   * 取出站点记录，不存在时给出可操作的提示。
+   * @param alias - 站点别名。
+   * @returns 站点记录。
+   */
+  const requireSite = async (alias) => {
+    if (typeof alias !== 'string' || alias.trim().length === 0) throw new Error(t('ftp.sites.aliasRequired'))
+    const record = await vault.getSite(alias)
+    if (record === undefined) {
+      const known = (await vault.listSites()).map((site) => site.alias)
+      throw new Error(known.length > 0
+        ? `No FTP site named ${alias}. Saved sites: ${known.join(', ')}.`
+        : `No FTP site named ${alias}, and the site list is empty. Add one with ftp_sites action=add.`)
+    }
+    return record
+  }
+
+  /**
+   * 解析一个站点本次要用的口令。
+   *
+   * 与 SSH 主机同一套优先级：DSH 凭据服务里的引用优先，其次保险库内的密文。
+   * 匿名登录（既无口令也无 credentialRef）返回空串而不是 `undefined`，
+   * 因为 curl 的 `user = "anonymous:"` 与「不给 user」是两种不同的行为。
+   *
+   * @param site - 站点记录。
+   * @returns 口令文本与需要附带的说明。
+   */
+  const resolveSitePassword = async (site) => {
+    const stored = site.auth?.type === 'password' && typeof site.auth.password === 'string' ? site.auth.password : undefined
+    if (typeof site.credentialRef === 'string' && site.credentialRef.length > 0) {
+      const credentials = ctx.get('credentials')
+      if (credentials !== undefined) {
+        const resolved = await credentials.resolve(site.credentialRef)
+        if (resolved !== undefined) return { value: resolved.value }
+      }
+      if (stored !== undefined && stored.length > 0) {
+        return {
+          value: stored,
+          note: t('err.credentialRefFallback', {
+            alias: site.alias,
+            ref: site.credentialRef,
+            reason: credentials === undefined ? t('err.credentialsServiceAbsent') : t('err.credentialsNotConfigured'),
+          }),
+        }
+      }
+      throw new Error(t('err.credentialRefUnavailable', { alias: site.alias, ref: site.credentialRef }))
+    }
+    if (site.protocol === 'sftp' && site.auth?.type === 'key') {
+      return { value: site.auth.passphrase ?? '' }
+    }
+    return { value: stored ?? '' }
+  }
+
+  /**
+   * 站点操作的公共超时归一化。
+   * @param value - 调用方给的毫秒数。
+   * @returns 毫秒数。
+   */
+  const normalizeFtpTimeout = (value) => (Number.isFinite(value) && value > 0 ? Math.min(value, MAX_TIMEOUT_MS) : defaultTimeoutMs)
+
+  ctx.effect(() => ctx.tools.register(registerTool({
+    name: 'ftp_sites',
+    description: 'Manage FTP / FTPS / SFTP sites stored in the same encrypted vault as the SSH hosts. '
+      + 'Actions: list, show, add, update, remove. Passwords are never returned; addresses and accounts are masked '
+      + 'unless reveal is true. Every other FTP tool addresses a site by its alias. '
+      + 'Protocols: ftp (cleartext), ftps (TLS — explicit on port 21 by default, implicit on 990), sftp (reuses the '
+      + 'OpenSSH client, the vault known_hosts file, and key authentication).',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'show', 'add', 'update', 'remove'],
+          description: 'list returns every saved site; show details one site; add creates one; update changes fields of an existing one; remove deletes it.',
+        },
+        alias: {
+          type: 'string',
+          description: 'Short name the ftp tool uses to address this site. Required for show, add, update, and remove.',
+        },
+        protocol: {
+          type: 'string',
+          enum: [...SITE_PROTOCOLS],
+          description: 'Transport to use. ftp is cleartext; ftps negotiates TLS; sftp rides on SSH. Defaults to ftp on add.',
+        },
+        ftps_mode: {
+          type: 'string',
+          enum: ['explicit', 'implicit'],
+          description: 'Only for protocol=ftps. explicit connects in cleartext on port 21 and upgrades with AUTH TLS '
+            + '(the common case); implicit speaks TLS from the first byte and usually listens on 990. Defaults to explicit.',
+        },
+        host: {
+          type: 'string',
+          description: 'Address the client connects to, such as 192.0.2.10 or ftp.example.com. Required by add.',
+        },
+        port: {
+          type: 'integer',
+          description: `Port. Omit to use the protocol default: ${DEFAULT_PORTS.ftp} for ftp, `
+            + `${DEFAULT_PORTS['ftps:explicit']} for explicit FTPS, ${DEFAULT_PORTS['ftps:implicit']} for implicit FTPS, `
+            + `${DEFAULT_PORTS.sftp} for sftp.`,
+        },
+        username: {
+          type: 'string',
+          description: 'Account used to sign in. Required by add. Omit to fall back to anonymous for ftp.',
+        },
+        password: {
+          type: 'string',
+          description: 'Password to store. Prefer credentialRef when the user has not already written the password in this '
+            + 'conversation: a password passed here is recorded in the session log before it is encrypted.',
+        },
+        credentialRef: {
+          type: 'string',
+          description: 'Name of a credential already configured in the Harness credential store; the password is read from '
+            + 'there at connect time and never enters the conversation. Takes precedence over password.',
+        },
+        authType: { type: 'string', enum: ['agent', 'password', 'key'], description: 'Explicit authentication for SFTP sites.' },
+        privateKeyPath: {
+          type: 'string',
+          description: 'Absolute path to a private key file, for protocol=sftp key authentication only.',
+        },
+        passphrase: {
+          type: 'string',
+          description: 'Passphrase protecting privateKeyPath, for protocol=sftp.',
+        },
+        rootPath: {
+          type: 'string',
+          description: 'Remote base directory prepended to relative paths, e.g. "/www/site". Absolute paths in a call '
+            + 'ignore it.',
+        },
+        insecure: {
+          type: 'boolean',
+          description: 'For protocol=ftps only: skip server certificate verification. Keep it off unless the server uses a '
+            + 'self-signed certificate you cannot add through caCert.',
+        },
+        caCert: {
+          type: 'string',
+          description: 'For protocol=ftps only: absolute path to a PEM bundle used to verify the server certificate.',
+        },
+        bindAddress: {
+          type: 'string',
+          description: 'Local address to connect from, for a host with several routes. Applies to every later call on this site.',
+        },
+        description: {
+          type: 'string',
+          description: 'Short human-readable note about this site, shown in list output.',
+        },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Free-form labels used to group sites.',
+        },
+        reveal: {
+          type: 'boolean',
+          description: 'On list and show, return the full address and account instead of a mask. Passwords are never returned either way.',
+        },
+      },
+      required: ['action'],
+    },
+    execute: async (args) => {
+      const action = typeof args.action === 'string' ? args.action : 'list'
+      const reveal = args.reveal === true || (args.reveal === undefined && revealByDefault)
+      if (action === 'list') {
+        const sites = await vault.listSites()
+        if (sites.length === 0) return t('ftp.sites.empty', { dir: vaultDir })
+        return [
+          t('ftp.sites.header', { count: sites.length, mode: await vaultKeyMode(vault) }),
+          ...sites.map((site) => describeSite(site, reveal)),
+        ].join('\n')
+      }
+      if (action === 'show') {
+        const site = await requireSite(args.alias)
+        const lines = [
+          `alias: ${site.alias}`,
+          `address: ${reveal ? `${site.host}:${sitePort(site)}` : `${maskHost(site.host)}:${sitePort(site)}`}`,
+          `protocol: ${site.protocol}${site.protocol === 'ftps' ? ` (${site.ftpsMode ?? 'explicit'})` : ''}`,
+          `account: ${reveal ? site.username : maskUser(site.username)}`,
+          `auth: ${site.auth?.type ?? 'password'}`,
+          ...(site.auth?.type === 'key' ? [`privateKey: ${site.auth.privateKeyPath}`, `keyPassphrase: ${site.auth.passphrase ? 'set' : 'none'}`] : []),
+          ...(site.auth?.type === 'password' ? [`password: ${site.auth.password ? 'set (stored encrypted)' : 'missing'}`] : []),
+          ...(site.credentialRef ? [`credentialRef: ${site.credentialRef}`] : []),
+          ...(typeof site.rootPath === 'string' && site.rootPath.length > 0 ? [`rootPath: ${site.rootPath}`] : []),
+          ...(site.insecure === true ? ['insecure: true (certificate verification disabled)'] : []),
+          ...(typeof site.caCert === 'string' && site.caCert.length > 0 ? [`caCert: ${site.caCert}`] : []),
+          ...(typeof site.bindAddress === 'string' && site.bindAddress.length > 0 ? [`bindAddress: ${site.bindAddress}`] : []),
+          ...(typeof site.description === 'string' && site.description.length > 0 ? [`description: ${site.description}`] : []),
+          ...(Array.isArray(site.tags) && site.tags.length > 0 ? [`tags: ${site.tags.join(', ')}`] : []),
+          `updatedAt: ${site.updatedAt ?? '(unknown)'}`,
+        ]
+        return lines.join('\n')
+      }
+      if (action === 'remove') {
+        const removed = await vault.removeSite(args.alias)
+        return removed ? t('ftp.sites.removed', { alias: args.alias }) : t('ftp.sites.removeMissing', { alias: args.alias })
+      }
+      if (action === 'add' || action === 'update') {
+        if (typeof args.alias !== 'string' || args.alias.trim().length === 0) throw new Error(t('ftp.sites.aliasRequired'))
+        const existing = await vault.getSite(args.alias)
+        if (action === 'add' && existing !== undefined) throw new Error(t('ftp.sites.exists', { alias: args.alias }))
+        if (action === 'update' && existing === undefined) throw new Error(t('ftp.sites.missing', { alias: args.alias }))
+        const protocol = args.protocol !== undefined ? normalizeProtocol(args.protocol) : (existing?.protocol ?? 'ftp')
+        const base = existing ?? {
+          alias: args.alias,
+          host: undefined,
+          username: undefined,
+          protocol: 'ftp',
+          auth: { type: 'password' },
+        }
+        const next = {
+          ...base,
+          alias: args.alias,
+          protocol,
+          host: args.host ?? base.host,
+          username: args.username ?? base.username,
+          ...(args.description !== undefined ? { description: args.description } : {}),
+          ...(args.tags !== undefined ? { tags: args.tags } : {}),
+        }
+        // 端口：显式给了就用它，否则在协议变化时跟着协议走（否则 ftp:21 的站点改成 ftps 隐式后
+        // 会继续停在 21 上，握手必然失败，而错误信息只会说 TLS 失败）。
+        if (Number.isInteger(args.port) && args.port > 0) next.port = args.port
+        else if (args.port === undefined && (args.protocol !== undefined || args.ftps_mode !== undefined)) delete next.port
+        if (protocol === 'ftps') {
+          next.ftpsMode = normalizeFtpsMode(args.ftps_mode ?? existing?.ftpsMode, protocol)
+        } else {
+          delete next.ftpsMode
+          delete next.insecure
+          delete next.caCert
+        }
+        for (const field of ['bindAddress', 'rootPath', 'caCert']) {
+          if (args[field] !== undefined && args[field] !== null) {
+            if (String(args[field]).length > 0) next[field] = args[field]
+            else delete next[field]
+          }
+        }
+        if (args.insecure !== undefined && args.insecure !== null) {
+          if (args.insecure === true) next.insecure = true
+          else delete next.insecure
+        }
+        if (protocol === 'sftp') {
+          changeAuth(next, args)
+          if (args.privateKeyPath != null) {
+            const problem = await inspectPrivateKey(args.privateKeyPath)
+            if (problem !== undefined) throw new Error(problem)
+          }
+        } else {
+          if ((args.authType && args.authType !== 'password') || args.privateKeyPath || args.passphrase) {
+            throw new Error('Only SFTP supports key and agent authentication.')
+          }
+          if (next.auth?.type !== 'password') next.auth = { type: 'password' }
+          if (args.credentialRef) {
+            next.credentialRef = args.credentialRef
+            next.auth = { type: 'password' }
+          } else if (args.password != null) {
+            next.auth = { type: 'password', password: args.password }
+            delete next.credentialRef
+          }
+        }
+        if (args.username === undefined && existing === undefined) {
+          // 匿名 FTP 是合法的：只给更明确的提示，不拦截。
+          next.username = 'anonymous'
+        }
+        if (typeof next.host !== 'string' || next.host.trim().length === 0) throw new Error(t('ftp.sites.hostRequired'))
+        if (typeof next.username !== 'string' || next.username.trim().length === 0) {
+          throw new Error(t('ftp.sites.usernameRequired'))
+        }
+        const saved = await vault.putSite(next)
+        const warnings = []
+        if (saved.auth?.type !== 'agent' && (saved.auth?.type !== 'password' || saved.auth.password === undefined) && saved.credentialRef === undefined && saved.auth?.type !== 'key') {
+          warnings.push(t('ftp.sites.noCredential'))
+        }
+        if (saved.protocol === 'ftp') warnings.push(t('ftp.sites.cleartextWarning'))
+        if (saved.insecure === true) warnings.push(t('ftp.sites.insecureNote'))
+        return [
+          t(action === 'add' ? 'ftp.sites.added' : 'ftp.sites.updated', {
+            alias: saved.alias,
+            mode: await vaultKeyMode(vault),
+          }),
+          describeSite(saved, reveal),
+          ...warnings,
+        ].join('\n')
+      }
+      throw new Error(t('ftp.action.unknown', { action }))
+    },
+  })))
+
+  /**
+   * 把一次站点操作的结果整理成模型可见的文本。
+   *
+   * 与 SSH 侧保持同一套标记：首行是结论，失败时附分类标签与可执行的修复方向，
+   * 末尾是 `[exit code: N]`，于是对话里渲染的还是同一种终端卡片。
+   *
+   * @param options - 结论行、结果与补充说明。
+   * @returns 面向模型的文本。
+   */
+  const renderSiteResult = ({ head, result, notes = [], extra = [] }) => {
+    const parts = []
+    if (result.timedOut === true) parts.push(t('err.incompleteTimeout'))
+    else if (result.aborted === true) parts.push(t('err.incompleteCancelled'))
+    parts.push(head)
+    const out = String(result.stdout ?? '').trim()
+    const err = String(result.stderr ?? '').trim()
+    if (out.length > 0) parts.push(out)
+    if (err.length > 0) parts.push(`[stderr]\n${err}`)
+    const markers = []
+    if (result.timedOut === true) markers.push(t('marker.timedOut'))
+    if (result.aborted === true) markers.push(t('marker.cancelled'))
+    markers.push(...exitStatusMarkers(result))
+    markers.push(...notes, ...extra)
+    if (markers.length > 0) parts.push(markers.join('\n'))
+    return parts.join('\n')
+  }
+
+  /**
+   * 按失败类别给出下一步该改什么。
+   * @param category - `classifyFtpCategory` 的结论。
+   * @param stderr - 错误输出。
+   * @returns 建议行数组。
+   */
+  const siteAdvice = (category, stderr) => {
+    const text = String(stderr ?? '')
+    const advice = []
+    if (category === 'tls') advice.push(t('ftp.action.tlsFailed'))
+    else if (category === 'auth') advice.push(t('ftp.action.ftpNoLogin'))
+    else if (category === 'path') {
+      if (/File exists/i.test(text)) advice.push(t('ftp.action.exists'))
+      else advice.push(t('ftp.action.notFound'))
+    } else if (category === 'connection' && /425|426|passive/i.test(text)) {
+      advice.push(t('ftp.action.passiveFailed'))
+    }
+    return advice
+  }
+
+  /**
+   * 执行一次站点动作（协议分发点）。
+   *
+   * 把「curl 还是 sftp」「要不要建本地父目录」「路径怎么归一化」都收在这里，
+   * 上面的工具只负责参数校验与结果呈现。
+   *
+   * @param options - 站点、动作与路径。
+   * @returns 归一化后的执行结果。
+   */
+  const runSiteOperation = async ({
+    site, operation, remotePath, localPath, targetPath, mode,
+    recursive = false, createDirs = false, bindAddress, timeoutMs, signal, resume, limitKbps,
+  }) => {
+    const { value: password, note } = await resolveSitePassword(site)
+    const effectiveTimeout = normalizeFtpTimeout(timeoutMs)
+    const notes = note === undefined ? [] : [note]
+    const common = {
+      site,
+      password,
+      operation,
+      remotePath,
+      localPath,
+      targetPath,
+      mode,
+      recursive,
+      createDirs, resume, limitKbps,
+      connectTimeoutSec,
+      timeoutSec: Math.max(1, Math.floor(effectiveTimeout / 1000)),
+      signal,
+      maxOutputBytes,
+      bindAddress,
+    }
+    if (site.protocol === 'sftp') {
+      const askpass = await prepare()
+      const result = await runSftp({
+        ...common,
+        batchLines: [
+          ...buildSftpBatchLines({ operation, remotePath, localPath, targetPath, mode, recursive, resume, createDirs }),
+          // 没有这条时 `-b -` 读完 EOF 就退出，退出码永远是 0：失败被彻底吞掉。
+          'bye',
+        ],
+        knownHostsPath,
+        secret: password,
+        askpassEnv: {
+          DSH_SSH_NODE: process.execPath,
+          SSH_ASKPASS: askpass,
+          SSH_ASKPASS_REQUIRE: 'force',
+        },
+      })
+      return { ...result, notes: [...notes, ...(Array.isArray(result.notes) ? result.notes : [])] }
+    }
+    let result
+    try {
+      result = await runCurl({ ...common })
+    } catch (error) {
+      // `spawn curl ENOENT`：被裁掉 curl 的环境（精简版 Windows、部分容器镜像）。
+      // 原始错误只有一句 "spawn curl ENOENT"，说不出该换什么，这里补上。
+      if (error?.code === 'ENOENT') throw new Error(t('ftp.action.curlMissing'))
+      throw error
+    }
+    // `spawn` 在某些封装下不会抛 ENOENT 而是直接失败返回，这里按错误码收口。
+    // 只看 `ENOENT` 与"不是内部或外部命令"：FTP 服务器的 `550 No such file` 是
+    // 路径错误，绝不能误判成缺 curl。
+    if (result.exitCode !== 0
+      && (/\bENOENT\b/.test(String(result.stderr ?? '')) || /不是内部或外部命令/.test(String(result.stderr ?? '')))) {
+      return { ...result, notes: [...notes, t('ftp.action.curlMissing')] }
+    }
+    return { ...result, notes: [...notes, ...(Array.isArray(result.notes) ? result.notes : [])] }
+  }
+
+  /**
+   * 一次站点连通性自检，供设置页的「测试连接」复用。
+   *
+   * 探法就是真跑一次 `list`：FTP 的「连不上」与「连上了但进不去目录」是两件不同的事，
+   * 只握手不列目录的话，chroot 配错、rootPath 写错、被动端口被封都会漏报——而那几种
+   * 恰恰是最常见的现场故障。列目录还顺手证明了数据通道真的通。
+   *
+   * @param alias - 站点别名。
+   * @param timeoutMs - 可选超时；设置页会传入一个短值。
+   * @returns 归一化的探测结果。
+   */
+  const probeSite = async (alias, timeoutMs) => {
+    try {
+      const site = await vault.getSite(alias)
+      if (site === undefined) return { ok: false, detail: t('ftp.sites.missing', { alias }), notes: [], exitCode: null }
+      // 从站点根开始列：rootPath 若写错，这里就会直接暴露出来。
+      const remotePath = resolveRemotePath('', site.rootPath)
+      const result = await runSiteOperation({
+        site,
+        operation: 'list',
+        remotePath,
+        timeoutMs,
+      })
+      const out = String(result.stdout ?? '').trim()
+      const err = String(result.stderr ?? '').trim()
+      if (result.exitCode === 0) {
+        const lines = out.split('\n').map((line) => line.trim()).filter((line) => line.length > 0)
+        const endpoint = revealByDefault ? `${site.host}:${sitePort(site)}` : `${maskHost(site.host)}:${sitePort(site)}`
+        return {
+          ok: true,
+          detail: [
+            `${site.alias} (${endpoint}, ${site.protocol}${site.protocol === 'ftps' ? `/${site.ftpsMode ?? 'explicit'}` : ''})`,
+            `${remotePath} — ${t('siteProbe.entries', { count: lines.length })}`,
+            ...lines.slice(0, 8).map((line) => `  ${line}`),
+            ...(lines.length > 8 ? [`  ${t('siteProbe.moreEntries', { count: lines.length - 8 })}`] : []),
+          ].join('\n'),
+          notes: result.notes ?? [],
+          exitCode: 0,
+        }
+      }
+      // 失败时把「属于哪一层」和原始错误一起交出去：界面不解析 stderr，但人要看得见。
+      return {
+        ok: false,
+        detail: err.length > 0 ? err : (result.timedOut === true ? t('probe.timeoutDetail', { ms: normalizeFtpTimeout(timeoutMs) }) : '(no output)'),
+        category: result.category,
+        notes: [
+          ...(Array.isArray(result.notes) ? result.notes : []),
+          ...siteAdvice(result.category, result.stderr),
+        ],
+        exitCode: result.exitCode,
+      }
+    } catch (error) {
+      return { ok: false, detail: error instanceof Error ? error.message : String(error), notes: [], exitCode: null }
+    }
+  }
+
+  ctx.effect(() => ctx.tools.register(registerTool({
+    name: 'ftp',
+    terminal: true,
+    presentCall: (args) => terminalCall(
+      `ftp ${args.action ?? 'list'} ${args.site ?? ''}`.trim(),
+      args.site,
+    ),
+    presentResult: (_args, result) => terminalResult(result),
+    description: 'Transfer files to and from an FTP / FTPS / SFTP site saved with ftp_sites, and inspect or change the '
+      + 'remote file tree. Actions: list (directory contents), stat (size and timestamp), download, upload, delete, mkdir, '
+      + 'rmdir, rename, chmod. Passwords come from the encrypted vault and never appear on the command line. '
+      + 'Relative remote paths resolve against the site rootPath; local paths resolve against the session working directory. '
+      + 'FTP/FTPS go through the system curl in binary mode; SFTP uses the OpenSSH sftp client with the vault known_hosts '
+      + 'and the same askpass mechanism as the SSH tools. Batch arrays (files) are allowed for upload and download.',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'stat', 'download', 'upload', 'delete', 'mkdir', 'rmdir', 'rename', 'chmod'],
+          description: 'list shows directory contents; stat reports size/timestamp; download and upload move one file or a '
+            + 'whole files array; delete/mkdir/rmdir/rename/chmod change the remote side.',
+        },
+        site: {
+          type: 'string',
+          description: 'Alias of a site saved with ftp_sites.',
+        },
+        path: {
+          type: 'string',
+          description: 'Remote path. A directory for list; a file for stat, download, delete, chmod. Required for every action '
+            + 'except rename (which uses this as the source).',
+        },
+        local: {
+          type: 'string',
+          description: 'Local path for download (where to write) and upload (what to send). Absolute, or relative to the '
+            + 'session working directory.',
+        },
+        to: {
+          type: 'string',
+          description: 'New remote name for rename, or the remote directory for a multi-file upload (files land as '
+            + '<to>/<basename>).',
+        },
+        mode: {
+          type: 'string',
+          description: 'Octal permissions for chmod, e.g. "644". Only some FTP servers support SITE CHMOD.',
+        },
+        files: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            properties: {
+              local: { type: 'string', description: 'Local path for this item.' },
+              remote: { type: 'string', description: 'Remote path for this item.' },
+            },
+            required: ['local', 'remote'],
+          },
+          description: `Batch form for download and upload: up to ${MAX_BATCH_FILES} {local, remote} pairs in one call. `
+            + 'Each item is attempted independently, and the result lists which succeeded.',
+        },
+        recursive: {
+          type: 'boolean',
+          description: 'Copy directories recursively. SFTP passes -r to the client; FTP has no recursive transfer, so the '
+            + 'call fails early with an explanation instead of silently copying nothing.',
+        },
+        ...transferOptions,
+        expected_sha256: { type: 'string', description: 'Expected SHA-256 hex for a single download.' },
+        create_dirs: {
+          type: 'boolean',
+          description: 'Create missing remote parent directories before upload.',
+        },
+        bindAddress: {
+          type: 'string',
+          description: 'Local address to connect from for this call, overriding the site record.',
+        },
+        timeoutMs: {
+          type: 'number',
+          description: `Timeout in milliseconds for the whole operation. Defaults to ${defaultTimeoutMs}.`,
+        },
+      },
+      required: ['action', 'site'],
+    },
+    execute: async (args, exec) => {
+      const action = typeof args.action === 'string' ? args.action : 'list'
+      const site = await requireSite(args.site)
+      const cwd = exec.agent?.session?.header?.cwd
+      const siteOperation = (options) => audit.track('ftp', site.alias, action, exec.agent?.id, () => runSiteOperation(options))
+      const toLocal = (value) => (isAbsolute(value) || cwd === undefined ? value : resolve(cwd, value))
+      const remoteOf = (value) => resolveRemotePath(value, site.rootPath)
+      const notes = []
+      // 二进制模式只在真正传输数据时有意义：删除、建目录这类动作跟传输类型无关。
+      const transfersData = action === 'upload' || action === 'download'
+      if (site.protocol === 'ftp' && transfersData) notes.push(t('ftp.action.binaryHostNote'))
+
+      // —— 目录列举 / 单文件详情 ——
+      if (action === 'list' || action === 'stat') {
+        if (typeof args.path !== 'string' || args.path.trim().length === 0) {
+          throw new Error(t('ftp.action.needPaths', { operation: action, fields: 'path' }))
+        }
+        const remotePath = remoteOf(args.path)
+        const result = await siteOperation({
+          site,
+          operation: action,
+          remotePath,
+          bindAddress: args.bindAddress,
+          timeoutMs: args.timeoutMs,
+          signal: exec.signal,
+        })
+        if (result.exitCode !== 0) {
+          return renderSiteResult({
+            head: t('ftp.action.failedWith', {
+              site: site.alias,
+              operation: action,
+              detail: String(result.stderr ?? '').trim().split('\n')[0] ?? '',
+            }),
+            result,
+            notes: [...notes, ...siteAdvice(result.category, result.stderr)],
+          })
+        }
+        const body = String(result.stdout ?? '').trim()
+        if (action === 'stat') {
+          return renderSiteResult({ head: t('ftp.action.stat', { site: site.alias, path: remotePath }), result, notes })
+        }
+        return body.length > 0
+          ? renderSiteResult({ head: t('ftp.action.listed', { site: site.alias, path: remotePath }), result, notes })
+          : renderSiteResult({ head: t('ftp.action.listedEmpty', { site: site.alias, path: remotePath }), result, notes })
+      }
+
+      // —— 上传 / 下载（单文件与批量统一成同一张表）——
+      if (action === 'upload' || action === 'download') {
+        const batch = Array.isArray(args.files) && args.files.length > 0 ? args.files : undefined
+        if (batch !== undefined && batch.length > MAX_BATCH_FILES) {
+          throw new Error(t('ftp.action.tooMany', { max: MAX_BATCH_FILES, count: batch.length }))
+        }
+        const singleLocal = typeof args.local === 'string' ? args.local.trim() : ''
+        const singleRemote = typeof args.path === 'string' && args.path.trim().length > 0 ? args.path : args.to
+        if (batch === undefined && (singleLocal.length === 0 || typeof singleRemote !== 'string')) {
+          throw new Error(t('ftp.action.needPaths', {
+            operation: action,
+            fields: action === 'upload' ? 'local and path' : 'path and local',
+          }))
+        }
+        // FTP 没有递归传输能力：先明确拒绝，别让调用方以为传完了。
+        if (args.recursive === true && site.protocol !== 'sftp') {
+          throw new Error(`recursive transfers need protocol=sftp on site ${site.alias}; FTP has no recursive copy. `
+            + 'Upload a single archive, or switch the site to sftp.')
+        }
+        validateTransfer(args)
+        if (args.expected_sha256 !== undefined && (batch || args.recursive || action !== 'download' || !/^[a-f0-9]{64}$/i.test(args.expected_sha256))) {
+          throw new Error('expected_sha256 requires a single download and 64 hex characters.')
+        }
+        const items = batch ?? [{ local: singleLocal, remote: singleRemote }]
+        const targetDir = typeof args.to === 'string' && args.to.trim().length > 0 && batch !== undefined
+          ? args.to.replace(/\/+$/, '')
+          : undefined
+        const lines = []
+        const advice = []
+        let failed = 0
+        for (const item of items) {
+          exec.signal?.throwIfAborted()
+          const localPath = toLocal(String(item.local ?? ''))
+          let rawRemote = String(item.remote ?? '').trim()
+          // 批量上传时 `to` 是目标目录，远程名沿用本地 basename。
+          if (targetDir !== undefined && action === 'upload') rawRemote = `${targetDir}/${basename(localPath)}`
+          if (rawRemote.length === 0 || localPath.length === 0) {
+            failed += 1
+            lines.push(`  ✖ ${localPath || '(local path missing)'} — remote path missing`)
+            continue
+          }
+          const remotePath = remoteOf(rawRemote)
+          const label = action === 'upload' ? `${localPath} -> ${remotePath}` : `${remotePath} -> ${localPath}`
+          if (action === 'download') await mkdir(dirname(localPath), { recursive: true })
+          const result = await audit.track('ftp', site.alias, action, exec.agent?.id, async () => {
+            const outcome = await copyWithRetry({ local: localPath, direction: action, retries: args.retries,
+              signal: exec.signal, onData: exec.preview }, () => runSiteOperation({
+              site, operation: action, remotePath, localPath, recursive: args.recursive === true,
+              createDirs: args.create_dirs === true, resume: args.resume === true, limitKbps: args.limit_kbps,
+              bindAddress: args.bindAddress, timeoutMs: args.timeoutMs, signal: exec.signal,
+            }))
+            if (outcome.exitCode === 0 && args.expected_sha256) {
+              const hash = await fileHash(localPath, exec.signal)
+              if (hash !== args.expected_sha256.toLowerCase()) return { ...outcome, exitCode: 1, stderr: `SHA-256 mismatch: ${hash}` }
+              notes.push(`SHA-256 verified: ${hash}`)
+            }
+            return outcome
+          })
+          exec.preview?.(`${result.exitCode === 0 ? '✔' : '✖'} ${label}\n`)
+          if (result.exitCode !== 0) {
+            failed += 1
+            const detail = String(result.stderr ?? '').trim().split('\n')[0] ?? ''
+            lines.push(`  ✖ ${label}${detail.length > 0 ? `  ${detail}` : ''}`)
+            for (const line of siteAdvice(result.category, result.stderr)) {
+              if (!advice.includes(line)) advice.push(line)
+            }
+            continue
+          }
+          lines.push(`  ✔ ${label}`)
+        }
+        const single = items[0]
+        const head = batch === undefined
+          ? (failed > 0
+            ? t('ftp.action.failedWith', { site: site.alias, operation: action, detail: '' }).trim()
+            : t(action === 'upload' ? 'ftp.action.uploaded' : 'ftp.action.downloaded', {
+              site: site.alias,
+              local: toLocal(String(single.local ?? '')),
+              remote: remoteOf(String(single.remote ?? '')),
+              size: '',
+            }))
+          : t('ftp.action.batchHeader', { site: site.alias, operation: action, count: items.length })
+        const summary = failed > 0
+          ? t('ftp.action.batchSummary', { ok: items.length - failed, failed })
+          : ''
+        return [head, ...lines, ...(summary.length > 0 ? [summary] : []), ...advice, ...notes, ...(failed ? ['[exit code: 1]'] : [])].join('\n')
+      }
+
+      // —— 控制通道动作：删除 / 建目录 / 删目录 / 改名 / 改权限 ——
+      if (action === 'delete' || action === 'mkdir' || action === 'rmdir' || action === 'chmod') {
+        if (typeof args.path !== 'string' || args.path.trim().length === 0) {
+          throw new Error(t('ftp.action.needPaths', { operation: action, fields: 'path' }))
+        }
+        if (action === 'chmod' && (typeof args.mode !== 'string' || !/^[0-7]{3,4}$/.test(args.mode.trim()))) {
+          throw new Error(t('ftp.action.needPaths', { operation: 'chmod', fields: 'mode (octal, e.g. "644")' }))
+        }
+        const remotePath = remoteOf(args.path)
+        const result = await siteOperation({
+          site,
+          operation: action,
+          remotePath,
+          mode: args.mode?.trim(),
+          bindAddress: args.bindAddress,
+          timeoutMs: args.timeoutMs,
+          signal: exec.signal,
+        })
+        if (result.exitCode !== 0) {
+          return renderSiteResult({
+            head: t('ftp.action.failedWith', {
+              site: site.alias,
+              operation: action,
+              detail: String(result.stderr ?? '').trim().split('\n')[0] ?? '',
+            }),
+            result,
+            notes: [...notes, ...siteAdvice(result.category, result.stderr)],
+          })
+        }
+        const keyByAction = {
+          delete: 'ftp.action.deleted',
+          mkdir: 'ftp.action.mkdir',
+          rmdir: 'ftp.action.rmdir',
+          chmod: 'ftp.action.chmod',
+        }
+        return renderSiteResult({
+          head: t(keyByAction[action], { site: site.alias, path: remotePath, mode: args.mode ?? '' }),
+          result,
+          notes,
+        })
+      }
+
+      if (action === 'rename') {
+        if (typeof args.path !== 'string' || args.path.trim().length === 0
+          || typeof args.to !== 'string' || args.to.trim().length === 0) {
+          throw new Error(t('ftp.action.needPaths', { operation: 'rename', fields: 'path (source) and to (new name)' }))
+        }
+        const from = remoteOf(args.path)
+        const to = remoteOf(args.to)
+        const result = await siteOperation({
+          site,
+          operation: 'rename',
+          remotePath: from,
+          targetPath: to,
+          bindAddress: args.bindAddress,
+          timeoutMs: args.timeoutMs,
+          signal: exec.signal,
+        })
+        if (result.exitCode !== 0) {
+          return renderSiteResult({
+            head: t('ftp.action.failedWith', {
+              site: site.alias,
+              operation: 'rename',
+              detail: String(result.stderr ?? '').trim().split('\n')[0] ?? '',
+            }),
+            result,
+            notes: [...notes, ...siteAdvice(result.category, result.stderr)],
+          })
+        }
+        return renderSiteResult({ head: t('ftp.action.renamed', { site: site.alias, from, to }), result, notes })
+      }
+
+      throw new Error(t('ftp.action.unknown', { action }))
     },
   })))
 
@@ -1242,19 +2145,22 @@ export function apply(ctx, config = {}) {
       const record = await requireHost(args.host)
       const effectiveShell = pickShell(record.shell, args.shell)
       const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
-      const result = await withHostLock(record.alias, () => runRemote({
+      const result = await withHostLock(record.alias, () => audit.track('ssh_probe', record.alias, 'probe', exec.agent?.id, () => runRemote({
         ...connection,
         command: buildFullProbeScript(effectiveShell),
+        onData: exec.preview,
         shell: args.shell,
         signal: exec.signal,
-      }))
+      })))
       if (result.aborted) throw new Error(t('err.probeCancelled', { output: renderRun(result) }))
-      const reachable = result.exitCode === 0
+      const reachable = result.exitCode === 0 && !result.timedOut
       const endpoint = revealByDefault ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`
       const account = revealByDefault ? record.username : maskUser(record.username)
+      const route = connection.record[jumpRoute]?.hops.map((hop) => hop.record.alias).reverse()
+      const via = route?.length ? `\nRoute: ${[...route, record.alias].join(' → ')}` : ''
       const header = reachable
-        ? `Connected to ${record.alias} (${endpoint}, ${account}, ${record.auth?.type ?? 'agent'}, shell ${effectiveShell}; vault key protection: ${await vaultKeyMode(vault)})`
-        : `Could not verify ${record.alias}`
+        ? `Connected to ${record.alias} (${endpoint}, ${account}, ${record.auth?.type ?? 'agent'}, shell ${effectiveShell}; vault key protection: ${await vaultKeyMode(vault)})${via}`
+        : `Could not verify ${record.alias}${via}`
       if (reachable !== true) return [header, renderRun(result)].join('\n')
 
       const facts = parseProbeFacts(result.stdout)
@@ -1305,16 +2211,16 @@ export function apply(ctx, config = {}) {
     },
   })))
 
-  ctx.effect(() => ctx.tools.register(registerTool({
+  const savedTunnels = new Map()
+  const tunnelTool = registerTool({
     name: 'ssh_tunnel',
     terminal: true,
     presentCall: (args) => terminalCall(`ssh_tunnel ${args.action}${typeof args.host === 'string' ? ` ${args.host}` : ''}`, args.host),
     presentResult: (_args, result) => terminalResult(result),
-    description: 'Maintain local port-forwarding tunnels (ssh -L) to a saved SSH host, so a service that only listens on the '
-      + 'remote loopback becomes reachable at a local URL. '
+    description: 'Maintain local (-L), remote (-R) and loopback SOCKS (-D) tunnels to a saved SSH host. '
       + 'action=start opens one or more forwards and returns the local URLs; action=list shows running tunnels with their status; '
       + 'action=stop closes one by id. Before opening, it reads the remote sshd policy and refuses early with the exact fix '
-      + 'when AllowTcpForwarding or PermitOpen would reject the forward, instead of surfacing an administratively prohibited error. '
+      + 'when AllowTcpForwarding or GatewayPorts conflicts with the requested direction or address. '
       + 'Tunnels are tied to the plugin lifetime and are closed when it unloads.',
     parameters: {
       type: 'object',
@@ -1332,9 +2238,10 @@ export function apply(ctx, config = {}) {
         forwards: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Local forwards as "LOCALPORT:REMOTEHOST:REMOTEPORT" or "LOCALHOST:LOCALPORT:REMOTEHOST:REMOTEPORT", '
+          description: 'D:PORT for local SOCKS5, R:[REMOTE_BIND:]REMOTEPORT:LOCALHOST:LOCALPORT for reverse forwarding. Local forwards as "LOCALPORT:REMOTEHOST:REMOTEPORT" or "LOCALHOST:LOCALPORT:REMOTEHOST:REMOTEPORT", '
             + 'e.g. ["18787:127.0.0.1:8787", "18443:127.0.0.1:8443"]. Remote host/port are resolved from the remote side.',
         },
+        persist: { type: 'boolean', description: 'Save a successfully started tunnel for automatic restart. Stop removes the saved definition.' },
         id: {
           type: 'string',
           description: 'Tunnel id returned by start, required for stop.',
@@ -1359,24 +2266,35 @@ export function apply(ctx, config = {}) {
       const action = typeof args.action === 'string' ? args.action : 'list'
       if (action === 'list') {
         const tunnels = tunnelManager.list()
+        for (const [id, saved] of savedTunnels) {
+          if (saved.error) tunnels.push({ id, status: 'restore-failed', label: saved.alias, forwards: saved.forwards,
+            localUrls: [], pid: null, lastError: saved.error, reconnects: 0, uptimeSec: 0 })
+        }
         if (tunnels.length === 0) return t('tunnel.none')
         return tunnels.map((item) => {
           const urls = item.localUrls.length > 0 ? `  ${item.localUrls.join(' ')}` : ''
           const pid = item.pid !== null ? `  pid=${item.pid}` : ''
           const error = typeof item.lastError === 'string' && item.lastError.length > 0 ? `\n  ${item.lastError}` : ''
-          return `- ${item.id}  [${item.status}]  ${item.label}  ${item.forwards.join(', ')}${pid}${urls}${error}`
+          return `- ${item.id}  [${item.status}]  ${item.label}  ${item.forwards.join(', ')}${pid}${urls}  uptime=${item.uptimeSec}s reconnects=${item.reconnects}${savedTunnels.has(item.id) ? ' persistent' : ''}${error}`
         }).join('\n')
       }
       if (action === 'stop') {
         if (typeof args.id !== 'string' || args.id.trim().length === 0) {
           throw new Error('id is required when action=stop.')
         }
-        const result = await tunnelManager.stop({ id: args.id.trim() })
-        return result.stopped === true
+        const id = args.id.trim()
+        const saved = savedTunnels.get(id)
+        if (saved) {
+          await vault.saveTunnel(null, saved.id)
+          savedTunnels.delete(id)
+        }
+        const result = await tunnelManager.stop({ id })
+        return result.stopped === true || saved
           ? t('tunnel.stopped', { id: args.id.trim() })
           : `${args.id} — not found. Use action=list to see running tunnel ids.`
       }
 
+      if (action !== 'start') throw new Error('Unknown tunnel action.')
       const record = await requireHost(args.host)
       const forwards = Array.isArray(args.forwards)
         ? args.forwards
@@ -1384,7 +2302,9 @@ export function apply(ctx, config = {}) {
       if (forwards.length === 0) {
         throw new Error('forwards is required when action=start, e.g. ["18787:127.0.0.1:8787"].')
       }
+      checkForwards(forwards)
       const notes = []
+      let policy = {}
       const effectiveShell = pickShell(record.shell, args.shell)
       const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
 
@@ -1399,12 +2319,7 @@ export function apply(ctx, config = {}) {
         }))
         if (probe.exitCode === 0 && typeof probe.stdout === 'string' && probe.stdout.trim().length > 0) {
           const forwarding = parseSshdForwarding(probe.stdout)
-          const advice = diagnoseForwarding({ ...forwarding, user: record.username })
-          if (forwarding.allowTcpForwarding === 'no' || forwarding.allowTcpForwarding === 'remote') {
-            // 只给一份修复指引：标题说明结论，advice 给出可粘贴的 Match User 片段与 PermitOpen 说明。
-            return [t('probe.forwardingOff'), ...advice].join('\n')
-          }
-          notes.push(...advice)
+          policy = { ...forwarding, user: record.username }
           await vault.patch(record.alias, {
             probe: {
               ...(record.probe ?? {}),
@@ -1421,24 +2336,35 @@ export function apply(ctx, config = {}) {
         }
       }
 
+      notes.push(...checkForwards(forwards, policy))
+      exec.signal?.throwIfAborted()
+      if (vault.locked) throw new Error(t('vault.masterPasswordMissing'))
       let started
       try {
         started = await tunnelManager.start({
-          record,
-          secret: connection.secret,
-          askpassPath: connection.askpassPath,
-          knownHostsPath: connection.knownHostsPath,
-          connectTimeoutSec,
-          sshConfigFile,
-          bindAddress: connection.bindAddress,
+          ...connection,
           forwards,
           label: record.alias,
         })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        // ssd 拒绝转发时 ssh 只给一行 administratively prohibited；把它和「该改哪里」绑在一起。
+        // sshd 拒绝转发时 ssh 只给一行 administratively prohibited；把它和「该改哪里」绑在一起。
         const extra = /administratively prohibited/i.test(message) ? [t('tunnel.adminProhibited')] : []
-        return [message, ...extra, ...notes].join('\n')
+        throw new Error([message, ...extra, ...notes].join('\n'))
+      }
+      if (vault.locked || exec.signal?.aborted) {
+        await tunnelManager.stop({ id: started.id })
+        throw new Error('Tunnel startup cancelled.')
+      }
+      if (args.persist === true || exec.restore) {
+        const saved = exec.restore ?? { id: crypto.randomUUID(), alias: record.alias, forwards, bindAddress: args.bindAddress, shell: args.shell }
+        try {
+          if (!exec.restore) await vault.saveTunnel(saved, saved.id)
+          savedTunnels.set(started.id, saved)
+        } catch (error) {
+          await tunnelManager.stop({ id: started.id })
+          throw error
+        }
       }
       return [
         t('tunnel.started', { id: started.id, summary: started.forwards.join(', ') }),
@@ -1446,7 +2372,29 @@ export function apply(ctx, config = {}) {
         ...notes,
       ].join('\n')
     },
-  })))
+  })
+  ctx.effect(() => ctx.tools.register(tunnelTool))
+  const restoreTunnels = async (signal) => {
+    for (const saved of await vault.listTunnels()) {
+      if (signal.aborted) break
+      try {
+        await tunnelTool.execute({ action: 'start', host: saved.alias, forwards: saved.forwards,
+          bindAddress: saved.bindAddress, shell: saved.shell }, { restore: saved, signal })
+      } catch (error) {
+        if (!signal.aborted) savedTunnels.set(saved.id, { ...saved, error: error.message })
+      }
+    }
+  }
+  const restoration = new AbortController()
+  const restoreSaved = () => {
+    restoreTunnels(restoration.signal).catch((error) => {
+      if (!vault.locked) diagnostics.error('tunnel:restore', error)
+    })
+  }
+  ctx.effect(() => {
+    restoreSaved()
+    return () => restoration.abort()
+  }, 'ssh-vault: restore saved tunnels')
 
   /**
    * 一次连接自检，供设置界面的「测试连接」、卡片自动体检与对话里的 `/ssh` 复用。
@@ -1550,7 +2498,16 @@ export function apply(ctx, config = {}) {
     const api = createVaultApi({
       vault,
       vaultDir,
+      identity,
+      manageKey,
+      terminal: config.localTerminal === true ? async (alias) => {
+        const record = await requireHost(alias)
+        return openTerminal(await connectionFor(record, 0))
+      } : undefined,
+      onUnlock: restoreSaved,
+      progress: (body) => live.read(body),
       probe: probeHost,
+      probeSite,
       diagnostics,
       logger: diagnostics.logger,
       vmCompat,
@@ -1735,7 +2692,7 @@ export function apply(ctx, config = {}) {
     cmdCtx.effect(() => {
       let stopped = false
       const tick = async () => {
-        if (stopped) return
+        if (stopped || config.idleLockMs > 0 || vault.locked) return
         await refreshHealth()
       }
       // 首次延后几秒：别让插件激活时的启动过程被一串 SSH 握手拖住。

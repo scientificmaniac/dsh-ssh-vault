@@ -2,7 +2,7 @@
  * 集成回归：`apply()` 在假 Host 上下文中能否完成注册，并跟随 DSH 的界面语言。
  *
  * 覆盖三件在真实界面里最容易失效、但单测模块单独跑不到的事：
- * 1. 插件激活时把 4 个工具、1 个命令、设置接口都注册上；
+ * 1. 插件激活时把 7 个工具、1 个命令、设置接口都注册上；
  * 2. `/hosts` 的 description / input.hint 在**注册那一刻**取自 DSH 的 locale 偏好；
  * 3. 用户在设置里切语言后，命令被换一份定义，结果正文也跟着换语言。
  *
@@ -173,9 +173,10 @@ try {
   const zh = harness('zh')
   apply(zh.ctx, { vaultDir, keyProtection: 'file' })
 
-  check('注册 5 个工具', zh.state.tools.length === 5, String(zh.state.tools.length))
+  check('注册 7 个工具', zh.state.tools.length === 7, String(zh.state.tools.length))
   const zhToolNames = zh.state.tools.map((tool) => tool.name)
   check('注册了 ssh_tunnel', zhToolNames.includes('ssh_tunnel'), zhToolNames.join(','))
+  check('注册了 ftp_sites 与 ftp', zhToolNames.includes('ftp_sites') && zhToolNames.includes('ftp'), zhToolNames.join(','))
   check('注册 /hosts 命令', zh.state.commands.length === 1, String(zh.state.commands.length))
 
   // 设置接口必须把请求交给宿主 Connection 的信任栅栏（与 /api 同一套判定）。

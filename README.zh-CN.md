@@ -9,12 +9,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.4.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-2.5.1-informational.svg)](package.json)
 [![Tests](https://img.shields.io/badge/test-690%20cases-brightgreen.svg)](test)
 
 </div>
 
-给 DeepSeek Harness 的智能体提供 SSH 能力：主机地址、端口、账号、口令与私钥都存进加密保险库，对话里只用别名。模型永远看不到口令，口令也不会出现在命令行或远端进程列表里。
+用别名管理 DeepSeek Harness 的 SSH 连接。请在设置页填写凭据，避免在聊天或工具参数里暴露口令。私钥文件单独保存在磁盘上。
 
 ## 简介
 
@@ -22,11 +22,11 @@
 
 三个能力合在一个插件里：
 
-- **模型面向的工具** —— `ssh_hosts`、`ssh_run`、`ssh_transfer`、`ssh_probe`，让智能体按别名操作远端主机。
+- **模型面向的工具** —— `ssh_hosts`、`ssh_run`、`ssh_transfer`、`ssh_probe` / `ssh_tunnel`，让智能体按别名操作远端主机；另有 `ftp_sites` 与 `ftp` 管理并操作 FTP / FTPS / SFTP 站点。
 - **设置界面** —— 在「设置 → SSH 连接」里增删改主机、测试连通性。口令经 HTTP body 提交，不进入会话日志。
 - **`/hosts` 命令** —— 人类直接在对话里探测主机、执行命令，不必经过模型。
 
-底层调用本机 OpenSSH 客户端（`ssh` / `scp`），不自带 SSH 协议实现。
+底层调用本机 OpenSSH 客户端（`ssh` / `scp` / `sftp`）与系统 `curl`，不自带 SSH 或 FTP 协议实现。
 
 ## 安装
 
@@ -99,7 +99,9 @@ dsh plugin --profile desktop list
 | `ssh_run` | 在主机上执行命令，返回 stdout 与 stderr | 「在 kali 上看看磁盘占用」 |
 | `ssh_transfer` | 上传或下载文件（scp），可选 sudo 读写 | 「把这个文件传到 kali 的 /tmp」 |
 | `ssh_probe` | 连接自检，回读系统与能力信息并写入主机元数据 | 「kali 还连得上吗」 |
-| `ssh_tunnel` | 维护本地端口转发（`ssh -L`） | 「把 kali 的 8787 映射到本地 18787」 |
+| `ssh_tunnel` | 维护本地、反向和动态转发 | 「把 kali 的 8787 映射到本地 18787」 |
+| `ftp_sites` | 管理 FTP / FTPS / SFTP 站点（list / show / add / update / remove） | 「加个 FTP 站点，匿名登录 ftp.example.com」 |
+| `ftp` | 在站点上列举、上传、下载、删除、改名、改权限 | 「把 dnf.log 传到那个 FTP 的 pub 目录」 |
 
 `ssh_run` 的几条约定：
 
@@ -115,9 +117,52 @@ dsh plugin --profile desktop list
 
 `ssh_transfer` 在 scp 之上补了四件事：`sudo: true` 读写 root-only 文件（远端临时文件中转 + 自动清理）；`normalize_eol: true` 上传前把 CRLF 规范成 LF（Windows 上写的脚本在远端不会报 `$'\r': 未找到命令`，二进制文件自动跳过）；`mode` / `owner` / `preserve_mode` 设置远端权限与属主；目录复制默认按**内容**语义——`flatten`（默认 `true`）把源目录的内容放进目标目录，目标已存在就合并，因此 `src/` → `/root/app` 落在 `/root/app/*` 而不是 `/root/app/src/*`，也不用再 `cp -f src/* . && rm -rf src` 收拾。需要 scp 原本的嵌套语义时传 `flatten: false`。
 
-`ssh_tunnel` 在开隧道**之前**先读远端 `sshd -T` 的转发策略：`AllowTcpForwarding no` 时直接给出「用 `sshd_config` 的 `Match User <user>` 放行 `LocalForwarding`、不要全局改」的可粘贴片段与 `PermitOpen` 说明，而不是等撞上 `administratively prohibited`。它维护隧道生命周期（本地端口占用预检、断线事件、指数退避重连、插件卸载时清理），并返回本地可用地址。
+### 新功能速查
 
-**在哪里看到效果：** `ssh_run` / `ssh_probe` / `ssh_transfer` / `ssh_tunnel` 的调用会渲染成**终端卡片**——标题栏是「主机 · 命令」加一个状态点，下方是可滚动的等宽输出区。状态点：蓝=运行中、灰=成功、红=失败（含非零退出码）。
+- `ssh_run` 用 `host`、`hosts` 或 `tag` 选择目标，批量前台执行最多 64 台，`concurrency` 默认 4，最大 8。主机的 `jump` 填跳板别名，最多 8 跳。设置页可搜索主机、预览导入 OpenSSH 的普通 Host 条目。
+- `ssh_tunnel` 启动时可传 `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]`，依次为本地、SOCKS、反向转发。`persist: true` 在重新加载或解锁后恢复，停止会删除定义。反向端口的实际监听范围受 [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) 影响。
+- `ssh_transfer` 单文件用 `verify: true` 比较 SHA256，支持 POSIX 和 PowerShell。`resume: true` 用于非 sudo 的单文件续传，请指定确切文件名并确认来源未变。续传不会自动校验。`ftp` 下载可指定 `expected_sha256`。两种工具均支持 `limit_kbps` 和 `retries`（0–3）。
+- 设置页可生成密钥、确认部署公钥到 POSIX 主机并验证登录，原认证保持不变。`localTerminal: true` 启用独立 Windows 交互窗口，锁库后已打开的窗口仍需手动关闭。
+- `audit: true` 启用操作摘要，可用 `ssh_hosts` 的 `audit` 动作查询。新库可设置 `keyProtection: "passphrase"` 和正数 `idleLockMs`。加密备份仅含配置记录，请另存私钥和已信任指纹，导入不会恢复隧道。
+
+**在哪里看到效果：** `ssh_run` / `ssh_probe` / `ssh_transfer` / `ssh_tunnel` 与 `ftp` 的调用会渲染成**终端卡片**——标题栏是「主机 · 命令」加一个状态点，下方是可滚动的等宽输出区。状态点：蓝=运行中、灰=成功、红=失败（含非零退出码）。
+
+### FTP / FTPS / SFTP 站点
+
+站点与 SSH 主机存在同一份加密保险库里，但**分表存放**（`vault.sites`）：别名空间互不干扰，所以同一台机器的 SFTP 端点和它的 SSH 记录可以共用一个名字。凭据（口令、私钥口令、`credentialRef`）与主机记录一样整体加密，工具输出里的地址与账号默认脱敏。
+
+```text
+ftp_sites action=add    alias=web host=ftp.example.com protocol=ftps ftps_mode=explicit username=deploy password=…
+ftp_sites action=add    alias=share host=192.0.2.20 protocol=ftp username=anonymous
+ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root privateKeyPath=C:\keys\id_rsa rootPath=/volume1/web
+```
+
+| 协议 | 传输层 | 默认端口 | 说明 |
+| --- | --- | --- | --- |
+| `ftp` | 系统 `curl` | 21 | 明文；口令与内容都不过加密，保存时会提示 |
+| `ftps` + `explicit` | 系统 `curl` | 21 | 先明文连接再用 `AUTH TLS` 升级，最常见 |
+| `ftps` + `implicit` | 系统 `curl` | 990 | 一上来就是 TLS |
+| `sftp` | OpenSSH `sftp` | 22 | 复用保险库的 `known_hosts` 与 askpass，可用密钥认证 |
+
+`ftp` 工具的动作分三类：
+
+- **看**：`list`（目录内容）、`stat`（大小与时间；FTP 上走 `SIZE`/`MDTM`，不下载内容）。
+- **搬**：`upload` / `download`。除了单个 `local`+`path`，还能用 `files` 数组一次传多个（最多 64 个，每项独立成败、逐条列出结果）。`local` 的相对路径按会话工作目录解析，远端相对路径按站点的 `rootPath` 解析。
+- **改**：`delete` / `mkdir` / `rmdir` / `rename`（`path` → `to`）/ `chmod`（部分 FTP 服务端才支持 `SITE CHMOD`）。
+
+几条实现上的取舍：
+
+- **口令不进 argv。** FTP 与 FTPS 的每次调用都是 `curl -K -`：账号、口令、URL、本地路径、`--quote` 指令全部经 stdin 以配置文件形式传入，命令行上只有 `-K -`。这一点与「用 `curl --user user:pass`」有本质区别——后者会把口令留在进程表里，同机的任何用户都能看到。SFTP 侧沿用 SSH 的 askpass 方案，批处理脚本里也没有凭据。
+- **curl 的无参开关独占一行。** 配置文件里写 `silent = true` 会得到 `had unsupported trailing garbage` 并让整份配置解析失败；`silent`、`show-error`、`noproxy`、`ssl-reqd`、`insecure`、`ftp-create-dirs`、`head`、`list-only` 都必须单独成行。
+- **列举目录的 URL 以 `/` 结尾。** 少了这个斜杠 curl 会先把它当成文件去 `SIZE`，失败信息与真实原因无关；而 `stat` 恰恰不能带斜杠，否则 curl 会尝试 `CWD` 一个文件。
+- **`recursive` 只在 `sftp` 站点上生效。** FTP 协议本身没有递归传输，其余协议会**提前拒绝**并说明原因，而不是静默只传一个空目录。
+- **批量上传的 `to` 是目标目录**，文件名沿用本地 basename；批量下载的每个 `local` 会先建好父目录。
+- `create_dirs` 支持 FTP、FTPS 和 SFTP 上传。
+- **错误分类指向「该改什么」**：TLS 握手、登录被拒、路径不存在、被动模式端口段被封、权限不足各有独立文案。curl 的数值错误码（`60` 证书校验、`67` 登录、`78` 远端不存在、`9` 进不了目录）先于文案匹配——Schannel 的英文消息随系统语言变化，只靠文字会漏判。
+
+`ftp` 的管理动作（`list` / `stat` / `delete` / `mkdir` / `rmdir` / `rename` / `chmod`）与上传下载共用同一条执行路径：站点解析 → 口令解析（`credentialRef` 优先）→ 协议分发 → 失败分类。**SFTP 的批处理以 stdin 传入**（`-b -`），因此磁盘上不会留下任何临时脚本；批处理末尾固定补一条 `bye`，否则 `sftp` 读完 EOF 就退出、退出码永远是 0，失败会被彻底吞掉。
+
+`ftp_sites` 的卫生细节：`ftps` 用自签证书时要么 `caCert` 指向 PEM，要么显式 `insecure: true`（会再提示一次风险）；`rootPath` 让「用户口中的 `/pub`」落在服务器 chroot 之内；`credentialRef` 可以从 DSH 凭据服务取口令，避免口令进会话日志。
 
 ### 设置界面
 
@@ -127,7 +172,24 @@ dsh plugin --profile desktop list
 - 添加 / 编辑 / 删除连接（编辑时别名可改，凭据随之搬迁）
 - 每张卡的「测试连接」，结果同时反映到圆点
 - 「用资源管理器打开」保险库目录
-- 口令认证与私钥认证；私钥可整份上传，由宿主写入保险库并收紧权限
+- 口令认证与私钥认证；私钥可整份上传，由宿主写入保险库并收紧权限 / SSH Agent
+- **FTP 站点分区**（列表下方，与主机分开）：站点列表、添加 / 编辑 / 删除、「测试连接」
+
+站点表单按协议显示字段，不是把全部字段堆在一起：
+
+| 选择 | 会出现的字段 |
+| --- | --- |
+| 协议 `ftp` | 别名、地址、端口、账号、口令、远端根目录、备注、标签 |
+| 协议 `ftps` | 以上 + FTPS 模式（显式 / 隐式）、CA 证书路径、跳过证书校验 |
+| 协议 `sftp` | 以上 + 密钥认证（可整份上传私钥）、私钥口令 / SSH Agent |
+
+端口留空就按协议默认值走（ftp 21、显式 FTPS 21、隐式 FTPS 990、sftp 22）；切换协议时端口会自动清空重算——否则从 `ftp:21` 改成隐式 FTPS 会继续停在 21 上，握手必然失败而错误只说「TLS 失败」。
+
+**站点卡片不自动体检。** 主机卡片一出现就各自探一次，站点则**只在点「测试连接」时才连**：每次测试都要真握手（FTPS 还要走 TLS），给一堆站点自动体检既慢，也会在服务器上留下成串的登录记录。因此站点卡片的圆点只反映本次会话里手动测过的结论，没测过时是中性灰，不会假装它可用。
+
+**「测试连接」测的是「能列目录」。** 只握手不列目录的话，chroot 配错、`rootPath` 写错、被动端口段被封这几类最常见的现场故障都会漏报；列一次目录还顺手证明了数据通道真的通。
+
+编辑站点时表单会先通过 `revealSite` 取回真实地址与根目录（列表里是脱敏值），否则一保存就把 `192.168.*.*` 写回保险库。凭据、`rootPath` 等字段「留空 = 保留原值」，只有显式清空才会删掉——任何一次不经过完整表单的保存都不该悄悄改变相对路径的含义。
 
 ### 界面语言
 
@@ -236,24 +298,26 @@ flowchart TB
 
 | 工具名 | 参数要点 |
 | --- | --- |
-| `ssh_hosts` | `action` 必填（list / show / add / update / remove）；`reveal` 控制地址与账号是否脱敏 |
-| `ssh_run` | `host`、`command` 必填；`sudo`、`timeoutMs`、`workdir`、`run_in_background`、`wait_for`、`bindAddress` 可选 |
-| `ssh_transfer` | `host`、`direction`、`local`、`remote` 必填；`recursive` 与 `flatten`（默认 `true`）可选 |
+| `ssh_hosts` | `action` 必填（list / show / add / update / remove / known / scan / trust / forget / audit）；`reveal` 控制地址与账号是否脱敏 |
+| `ssh_run` | `host` / `hosts` / `tag` + `command` / `wait_for`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
+| `ssh_transfer` | `host`、`direction`、`local`、`remote` 必填；`recursive` 与 `flatten`（默认 `true`）可选 , `verify`, `resume`, `limit_kbps`, `retries` |
 | `ssh_probe` | `host` 必填；`timeoutMs`、`bindAddress` 可选 |
+| `ssh_tunnel` | `action`, `host`, `forwards`, `persist` |
+| `ftp_sites` / `ftp` | FTP / FTPS / SFTP |
 
-三个终端类工具注册了 `presentCall` / `presentResult` 钩子，但**当前 DSH 版本没有消费方**；实际呈现由下面的槽位负责。
+前台卡片定时读取最近 16,384 个字符，模型在结束时收到结果。
 
 ### 客户端槽位（`ctx.slots.register`）
 
 | 槽位 | key | 作用 |
 | --- | --- | --- |
 | `settings.section` | `id: ssh-vault`、`order: 20`、`label` | 设置面板里的「SSH 连接」页 |
-| `tool.call.toolview` | `ssh_run`、`ssh_probe`、`ssh_transfer` | 把工具调用渲染成终端卡片 |
+| `tool.call.toolview` | `ssh_run`、`ssh_probe`、`ssh_transfer` / `ssh_tunnel` / `ftp` | 把工具调用渲染成终端卡片 |
 | `conversation.chat.commandview` | `hosts` | 把 `/hosts` 输出渲染成两张终端卡片 |
 
-`tool.call.toolview` 的 key 域开放，这三个名字原本未被占用，因此不覆盖任何内置 UI。
 
-三个注册都带 `locale: 'ssh-vault'`——也就是向宿主 locale 服务注册的命名空间——语言切换时卡片才会重新渲染、重新取词。
+
+卡片注册都带 `locale: 'ssh-vault'`——也就是向宿主 locale 服务注册的命名空间——语言切换时卡片才会重新渲染、重新取词。
 
 ### 人类命令（`ctx.commands.register`）
 
@@ -269,7 +333,8 @@ flowchart TB
 
 | 路径 | 作用 |
 | --- | --- |
-| `/ssh-vault/list` | 主机列表（地址账号脱敏，不含口令） |
+| `/ssh-vault/list` | 主机和站点列表（地址账号脱敏，不含口令） |
+| `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `backup`, `restore`, `importConfig` |
 | `/ssh-vault/save` | 新增 / 更新 / 改名 |
 | `/ssh-vault/remove` | 删除 |
 | `/ssh-vault/test` | 连接自检 |
@@ -360,8 +425,8 @@ vmControl:
 
 1. Loader 读 `cordis.patch.yml`，以 `id: ssh-vault` 插入插件条目
 2. 宿主 `import` `index.js`，调用 `apply(ctx, config)`
-3. `apply` 内完成：打开保险库、注册四个工具、（服务可用时）注册 Web 路由与 `/hosts` 命令、启动后台体检定时器；同时订阅 Host 设置文档，用于读取界面语言并跟随之后的切换
-4. Client 半边由宿主按 `dsh.client` 声明注入页面，`apply` 里注册三个槽位，并向 locale 服务注册 `ssh-vault` 字典
+3. `apply` 内完成：打开保险库、注册七个工具、（服务可用时）注册 Web 路由与 `/hosts` 命令、启动后台体检定时器；同时订阅 Host 设置文档，用于读取界面语言并跟随之后的切换
+4. Client 半边由宿主按 `dsh.client` 声明注入页面，`apply` 里注册槽位，并向 locale 服务注册 `ssh-vault` 字典
 
 ### 卸载与资源回收
 
@@ -394,7 +459,7 @@ vmControl:
 
 - **仅支持 Windows。** 数据密钥由 Windows DPAPI 保护，`SSH_ASKPASS` 辅助程序是 Windows 的 `.cmd`；因此仓库声明 `os: ["win32"]`。没有 Linux/macOS 模式：在那类平台上继续运行只能把密钥退化成明文 `key.json`，所以插件直接拒绝加载。SSH 的目标仍可以是 Linux/Unix 主机——限制的是运行 DSH 的这台机器。
 - **默认 `dpapi`，也支持 `passphrase`**（主口令经 scrypt 派生密钥）。`file` 会把密钥以明文保存，只能显式选择，不是回退路径。
-- **设置界面只支持口令与私钥两种认证。** 工具侧的 `agent` 认证类型可通过 `ssh_hosts add` 设置，但设置界面无法录入或编辑
+- 设置页支持口令、私钥和 SSH Agent 认证。
 - **远端 shell 支持 bash / sh / cmd / powershell，且一台主机可声明多个。** 设置界面的「远程 shell」用逗号分隔，例如 `powershell,cmd`：同一个 Windows 主机既能用 PowerShell 跑结构化命令，也能用 cmd 跑只有 cmd 才认的老工具。每次调用用 `shell` 参数选择（`ssh_run` / `ssh_probe` / `ssh_transfer` / `ssh_tunnel` 都支持），省略时用第一个；显式指定未声明的 shell 会报错，不会静默换成别的。sudo 三态仅对 POSIX shell 生效；cmd / powershell 目标上 `sudo: true` 会直接报错而不是静默降级
 - **sudo 的形态由目标状态决定，不是一种风格。** `wrap` 要求 `sudo -n` 本来就通（root 或 NOPASSWD）；需要口令时走 `script`，因此保险库里必须有该账号的 sudo 口令（`sudoPassword`，缺省复用登录口令）。`sudo: true` 的自动选择会参考 `ssh_probe` 最近一次的探测结论
 - **cmd 目标的命令行不能含非 ASCII 字符。** ssh 传来的命令行由 cmd 按**系统代码页**解析，`chcp 65001` 只影响它之后的输出，命令行里的中文在解析阶段就已折成 `?`。需要中文请用 PowerShell 目标，或把载荷编码成 ASCII（PowerShell 的 `-EncodedCommand`）。PowerShell 目标上插件已固定输出编码为 UTF-8，中文可正常往返
@@ -422,7 +487,19 @@ Windows OpenSSH 对**已锁定**的账户是直接断开连接，而不是回 `P
 
 ### 主机密钥
 
-采用 `StrictHostKeyChecking=accept-new`：**首次连接自动信任**，之后指纹变化会拒绝连接。插件不提供独立的指纹核对流程，首次连接的目标是否可信需使用者自行判断。
+默认 `accept-new` 会自动信任首次连接。需要核验时，连接前先设置 `hostKeyPolicy: "strict"`，通过可信渠道核对 SHA256 指纹后再确认信任。扫描仅支持直连主机。
+
+### FTP / FTPS / SFTP
+
+- **依赖系统 `curl`。** FTP 与 FTPS 的每次调用都是一次 `curl -K -`。Windows 10 起 curl 是系统组件，正常情况下无需安装；被裁掉 curl 的环境里 FTP/FTPS 会直接报找不到可执行文件，此时改用 `sftp` 协议的站点（走 OpenSSH 客户端）。插件不声明这条依赖，也不会自动下载 curl。
+- **FTP 没有递归传输。** 协议本身只认单文件 `RETR`/`STOR`，`recursive` 因此只在 `sftp` 站点上生效；其余协议提前拒绝，不会假装传完。需要整目录时可先在本地打包再上传。
+- `create_dirs` 支持 FTP、FTPS 和 SFTP 上传。
+- **绝对路径靠一条 `CWD /` 指令兜底。** curl 的 FTP URL 把 `/a/b` 当成**相对登录目录**的路径，而用户和模型说的 `/pub` 是从服务器根算起的。插件在每次调用前先用 `--quote "CWD /"` 把基准点挪到根，URL 与 `DELE`/`MKD` 指令里的绝对路径才与直觉一致。少了这一行，绝对路径会 550（`curl: (9) Server denied you to change to the given directory`）。
+- **FTPS 需要服务器允许 TLS 会话不复用。** vsftpd 默认 `require_ssl_reuse=YES`，而 curl 的 Schannel（Windows）后端不做 TLS 会话复用，于是数据通道会被服务器以 `522 SSL connection failed; session reuse required` 拒绝。这是服务端配置问题：在 `vsftpd.conf` 里设 `require_ssl_reuse=NO`。同样的服务端在 Linux 上用 OpenSSL 后端的 curl 通常不需要改。
+- **`chmod` 依赖服务器实现。** 走 `SITE CHMOD`；不少服务器（尤其 Windows 上的 IIS FTP 与部分 NAS 固件）不认这个指令，会返回 `500`/`502`。这是服务器能力问题，不是路径问题。
+- **列举的格式由服务器决定。** `list` 默认要长格式（`LIST`），输出列数与时间格式随服务器而变；`list_long: false` 可退到纯文件名列表。
+- **没有站点级并发锁。** 同一个站点上多个调用会并发连上去（与 SSH 主机按别名排队不同）：FTP 站点普遍允许多连接，但被动端口段紧张的小型服务器上并发大文件传输可能被拒；批量传输本身是串行的。
+- **明文 FTP 的信任边界与 SSH 不同。** `ftp://` 的口令和内容都明文过网，`ftp_sites` 在保存时会提示；`ftps` 的证书校验默认开启，`insecure: true` 才会关闭（保存时也会再提示一次风险）。
 
 ### 输出与超时
 
@@ -431,7 +508,7 @@ Windows OpenSSH 对**已锁定**的账户是直接断开连接，而不是回 `P
 - `ssh_run` 的脚本经 ssh 的 stdin 传入，不再受远端命令行长度限制；远端 argv 里只有固定的 `eval "$(cat)"`，命令文本不会出现在 `ps` 里
 - `/hosts` 里每条命令最多回显 40 行
 - `/hosts` 的命令超时固定 120 秒，不可配置
-- 前台工具调用**没有流式输出**：输出在命令结束后一次性出现。需要边跑边看请用 `run_in_background`，输出进 job 卡片
+- 前台卡片定时读取最近 16,384 个字符，模型在结束时收到结果。
 
 ### 界面
 

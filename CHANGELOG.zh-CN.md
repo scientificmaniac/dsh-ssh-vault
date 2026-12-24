@@ -5,6 +5,60 @@
 本文件记录所有值得注意的变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.5.1] - 2026-12-24
+
+本版在 2.5.0 的 FTP / FTPS / SFTP 站点支持之上，补齐以下 SSH 工作流能力；两部分完整说明分别列于本节与下方的 2.5.0 条目。
+
+### 新增（SSH 工作流增强）
+
+- **多主机批量执行**：`ssh_run` 可用 `hosts` 数组或按 `tag` 选择目标，单次最多 64 台，`concurrency` 1–8（默认 4）。结果去重、按输入顺序逐台分段报告，单台失败不影响其余主机；批量仅前台执行。
+- **跳板机 / 代理链**：主机新增 `jump` 字段，引用保险库中另一台主机的别名，最多 8 跳并自动检测循环；`ssh_run`、`ssh_probe`、`ssh_transfer` 与 `ssh_tunnel` 都经同一 ProxyCommand 辅助进程逐跳认证，口令仍经 askpass，不进入命令行。
+- **三类端口转发与持久化**：`ssh_tunnel` 在 `-L` 之外新增 `-R` 远程转发与 `-D` 本机回环 SOCKS5；`-R` 开前校验 `AllowTcpForwarding` 与 `GatewayPorts`。`persist: true` 把定义保存进保险库，插件重载或解锁后自动恢复，`stop` 会删除定义；`list` 增加运行时长与重连次数。
+- **传输可靠性**：`ssh_transfer` 新增 `verify`（单文件 SHA-256 比对，支持 POSIX 与 PowerShell）、`resume`（非 sudo 单文件经 `sftp` 的 `reput`/`reget` 续传）、`limit_kbps`、`retries`（0–3，仅瞬时传输错误重试）与 `run_in_background`；`ftp` 同样支持续传、限速与重试，下载可传 `expected_sha256` 校验。
+- **前台流式预览**：`ssh_run` / `ssh_transfer` / `ssh_probe` / `ftp` 执行期间产生增量输出，设置接口 `POST /ssh-vault/progress` 可读取最近 16,384 个字符（结束后立即失效，不保留历史）；对话内终端卡片定时读取。
+- **显式 `agent` 认证**：`ssh_hosts` 的 `authType` 支持 `agent`、`password`、`key`，可在工具、设置接口与设置页三选一；切到 `agent` 会清除已存口令、私钥路径、私钥口令与 `credentialRef`；新增显式选择后此前「无法改回 agent」的问题消失。
+- **主机密钥与指纹管理**：`ssh_hosts` 新增 `known` / `scan` / `trust` / `forget` 动作：列出已知指纹、用 `ssh-keyscan` 比对实时指纹、要求 `confirm` 与精确 SHA-256 指纹确认信任或移除；`forget`/`trust` 保持 `known_hosts` 哈希存储并保留无关行。主机新增 `hostKeyPolicy: "strict"`（只信任既有条目，缺失或变化即拒绝；默认仍 `accept-new`）。
+- **密钥生成与部署**：设置接口 `manageKey` 与设置页可生成 ed25519 或 rsa-3072 口令保护密钥（写入保险库 `keys/` 并收紧 ACL），设置页确认指纹后把公钥幂等追加到 POSIX 主机的 `authorized_keys`、修正 700/600 权限并用新密钥验证登录；完成后主机已保存认证不变。
+- **独立交互终端**：配置 `localTerminal: true` 后，设置页可打开独立的 Windows `ssh -tt` 控制台窗口（不内嵌；关闭窗口由用户负责，锁库不会自动关闭已打开窗口）。
+- **主口令、空闲锁定与加密备份**：`keyProtection: "passphrase"` 的保险库支持 `POST /ssh-vault/unlock`、`lock`、`lockState` 与 `idleLockMs` 空闲自动锁定（锁定时清理内存密钥与隧道）；`backup` 以独立口令用 AES-256-GCM 加密封装主机与站点记录，`restore` 先验证再合并，别名冲突整体拒绝且不恢复隧道、不包含私钥文件与 `known_hosts`。
+- **可选操作审计**：`audit: true` 时把元数据写入 `<保险库目录>/audit/audit.jsonl`（工具、别名、动作、操作者、耗时、退出码、状态，超 1 MiB 轮转 `.1`），不含命令输出与口令；`ssh_hosts action=audit` 返回最近 50 条（可按别名过滤）。
+- **主机级连接参数与检索**：新增 `connectTimeoutSec`、`serverAliveInterval`、`serverAliveCountMax`、`compression`；`ssh_hosts list` 支持 `tag` / `query` 过滤；设置页可搜索主机。
+- **OpenSSH 配置导入**：设置接口 `importConfig` 可先预览再导入普通 `Host` 条目（含 `HostName` / `User` / `Port` / `JumpHost` 等安全字段映射；`Host *` 等通配与含 `ProxyCommand` 等可执行指令的条目被跳过），导入默认使用 `agent` 认证且不写入任何口令。
+- 新增模块：`lib/hosts.js`（参数与跳板链校验）、`lib/identity.js`（known_hosts 与密钥管理）、`lib/jump.js`（ProxyCommand 跳板辅助）、`lib/operations.js`（批量、审计、流式预览）、`lib/transfer.js`（续传/重试/校验校验器）、`lib/terminal.js`（独立终端）；`test/features.mjs` 覆盖上述离线能力，`test/ssh-loopback.mjs` 为可选的本机回环集成测试（需另行安装 `ssh2`）。
+
+## [2.5.0] - 2026-11-26
+
+
+### 新增
+
+- **FTP / FTPS / SFTP 站点支持**：保险库新增 `sites` 表，凭据与 SSH 主机同一份 AES-256-GCM 密文保护，别名空间互不干扰——同一台机器的 SFTP 端点和它的 SSH 记录可以用同一个名字。新增两个模型工具：
+  - `ftp_sites`：`list` / `show` / `add` / `update` / `remove`，支持三种协议（`ftp` 明文、`ftps` 显式或隐式 TLS、`sftp`），可选 `rootPath` 作为相对路径的基准、`caCert` 指定 CA、`insecure` 关闭证书校验（仅自签实验环境）。
+  - `ftp`：`list` / `stat` / `download` / `upload` / `delete` / `mkdir` / `rmdir` / `rename` / `chmod`，上传下载支持 `files` 数组批量执行（每项独立失败、逐条报告结果）。
+- 传输层选择：FTP 与 FTPS 交给系统 curl，**所有会变的参数（含口令与 URL）都经 stdin 以配置文件形式传入**，argv 里只有 `-K -`，因此口令不会出现在进程表里；SFTP 复用 OpenSSH 的 `sftp.exe`、保险库的 `known_hosts` 与既有的 askpass 方案，批处理脚本里不含任何凭据。
+- 失败分类细化到「该改什么」：TLS 握手、登录被拒、路径不存在、被动模式端口被封、权限不足分别给出可执行的修复方向；curl 的数值错误码优先于文案匹配，以免受系统语言影响。
+- 新增 `lib/ftp.js`（协议引擎）与 `lib/locales/ftp.js`（双语文案），对话内新增 `ftp` 终端卡片。
+
+### 新增（设置界面）
+
+- **「设置 → SSH 连接」新增 FTP 站点分区**：站点列表、添加 / 编辑 / 删除、「测试连接」，与主机列表分开渲染。表单按协议显示字段（`ftp` 只有基本项；`ftps` 多出模式选择、CA 证书与「跳过证书校验」；`sftp` 多出密钥认证与私钥上传）。
+- 设置接口新增四个动作：`saveSite` / `removeSite` / `revealSite` / `testSite`；`list` 的响应附带 `sites` 字段（老客户端忽略它即可，形状不变）。
+- 「测试连接」真连一次并**列一次目录**，而不是只握手：chroot 配错、`rootPath` 写错、被动端口段被封都会因此直接暴露；失败时沿用工具侧的类别归因（认证 / 路径 / TLS …）。
+- 站点不自动体检：每次测试都要真握手（FTPS 还要走 TLS），自动体检既慢又会在服务器上留下成串登录记录。圆点只反映本次会话手动测过的结论。
+
+### 变更
+
+- `client.js` 的 `tool.call.toolview` 多注册一个 `ftp` key，渲染与 SSH 工具相同的终端卡片。
+
+### 说明
+
+- 明文 `ftp://` 会以明文传输口令与内容，`ftp_sites` 在保存此类站点时给出提示；能上 TLS 或 SFTP 时优先用后两者。
+- FTP 协议本身没有递归传输，`recursive` 只在 `protocol=sftp` 的站点上生效，其余协议会提前拒绝而不是「传完却没传」。
+- 真实靶场验证（CentOS 7.9 + vsftpd 3.0.2 + OpenSSH 7.4，`npm run test:live:ftp`，53 项）暴露并修掉两个只有实机才现形的问题：
+  - **`sftp -b` 与口令认证不兼容。** 给了 `-b` 之后 sftp 会给底层 ssh 补 `BatchMode=yes`，而 `BatchMode=yes` 关掉一切交互式提示——askpass 正是靠「假装交互式提示」交口令的，于是口令认证的 SFTP 站点必定 `Permission denied`。修法是把 `-o BatchMode=no` 放在 `-b` 之前（ssh 选项先设置者生效）。
+  - **curl 的 FTP 路径是相对登录目录的。** URL 里的 `/a/b` 会被逐段 `CWD`，从登录目录算起，绝对路径因此 550。修法是每次调用先 `quote = "CWD /"`，把基准点挪到服务器根。
+- 另有两条属服务端配置，已写进 README「已知限制」：vsftpd 的 `pam_service_name` 缺省会找 `/etc/pam.d/ftp`（CentOS 只有 `vsftpd`，导致所有账号 530）；`require_ssl_reuse=YES`（默认）会让 Windows Schannel 的 curl 在数据通道收到 522。
+- `test/ftp-unit.mjs`（97 项，参数/URL/转义/分类）、`test/ftp-e2e.mjs`（23 项，内置最小 FTP 服务端真跑 curl）、`test/ftp-host.mjs`（34 项，`ftp_sites` 在真保险库上的增删改查与脱敏）、`test/live-ftp.mjs`（53 项，真实 CentOS 靶场上 SFTP/FTP/FTPS 全链路）、`test/live-settings-site.mjs`（33 项，设置接口打真保险库并真连 FTP 服务器）、`test/client-render.mjs`（16 项，真正调用设置页组件并断言元素树）。
+
 ## [2.4.0] - 2026-11-15
 
 ### 新增

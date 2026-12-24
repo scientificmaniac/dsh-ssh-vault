@@ -8,6 +8,60 @@ All notable changes to this project are documented here. The format follows
 
 
 
+## [2.5.1] - 2026-12-24
+
+This release adds the SSH workflow capabilities below on top of the FTP / FTPS / SFTP site support from 2.5.0. Both feature sets are documented in full in this section and the 2.5.0 entry below.
+
+### Added (SSH workflow enhancements)
+
+- **Multi-host batch execution**: `ssh_run` now accepts a `hosts` array or a `tag` selector (up to 64 targets, `concurrency` 1–8, default 4). Duplicates are removed, results are reported per host in input order, and one host failing does not abort the rest. Batch runs are foreground-only.
+- **Jump hosts**: a saved host can reference another vault alias through `jump`, up to 8 hops with cycle detection. `ssh_run`, `ssh_probe`, `ssh_transfer` and `ssh_tunnel` all authenticate hop by hop through the same ProxyCommand helper; passwords stay in askpass and never reach argv.
+- **Remote and dynamic forwarding, plus persistence**: `ssh_tunnel` adds `-R` remote forwards and a `-D` loopback SOCKS5 proxy alongside `-L`. Reverse forwards preflight `AllowTcpForwarding` and `GatewayPorts`. `persist: true` stores a definition in the vault and restores it after reload or unlock; `stop` removes it. `list` now shows uptime and reconnect counts.
+- **Transfer reliability**: `ssh_transfer` gains `verify` (single-file SHA-256 comparison on POSIX and PowerShell), `resume` (non-sudo single file via `sftp` `reput`/`reget`), `limit_kbps`, `retries` (0–3, transient transport errors only) and `run_in_background`. `ftp` also supports resume, rate limiting and retries, and downloads accept `expected_sha256`.
+- **Live foreground preview**: `ssh_run` / `ssh_transfer` / `ssh_probe` / `ftp` emit incremental output while running; `POST /ssh-vault/progress` returns the latest 16,384 characters (discarded immediately on completion, no history retained), and the terminal card polls it.
+- **Explicit `agent` authentication**: `authType` accepts `agent`, `password` or `key` in tools, the settings API and the settings form. Switching to `agent` clears any stored password, private key path, key passphrase and `credentialRef`.
+- **Host keys and fingerprints**: new `known` / `scan` / `trust` / `forget` actions on `ssh_hosts` list stored fingerprints, compare live `ssh-keyscan` results, and require `confirm` plus the exact SHA-256 fingerprint to trust or remove a key. `trust`/`forget` keep hashed `known_hosts` storage and preserve unrelated lines. Per-host `hostKeyPolicy: "strict"` refuses unknown or changed keys; `accept-new` remains the default.
+- **Key generation and deployment**: the settings `manageKey` action and the settings page generate passphrase-protected ed25519 or rsa-3072 keys under the vault `keys/` directory with hardened ACLs. After fingerprint confirmation, the public key is idempotently appended to a POSIX host's `authorized_keys`, permissions are corrected to 700/600 and key login is verified with the new key; the saved host authentication is left unchanged.
+- **Standalone interactive terminal**: with `localTerminal: true`, the settings page can launch a separate Windows `ssh -tt` console window (not embedded; the user owns the window, and locking the vault does not close open windows).
+- **Master password, idle lock and encrypted backup**: passphrase-protected vaults support `POST /ssh-vault/unlock`, `lock`, `lockState` and `idleLockMs` idle auto-lock (clearing in-memory keys and tunnels). `backup` encrypts host and site records under a separate password with AES-256-GCM; `restore` authenticates first, merges atomically, rejects alias conflicts as a whole and does not restore tunnels or include private key files / `known_hosts`.
+- **Optional operation audit**: with `audit: true`, metadata is appended to `<vault dir>/audit/audit.jsonl` (tool, alias, action, owner, duration, exit code and status; rotates to `.1` at 1 MiB) without command output or passwords. `ssh_hosts action=audit` returns the latest 50 entries (optionally filtered by alias).
+- **Per-host connection options and search**: new `connectTimeoutSec`, `serverAliveInterval`, `serverAliveCountMax` and `compression` fields; `ssh_hosts list` filters by `tag` / `query`; the settings page has a host search box.
+- **OpenSSH config import**: `importConfig` previews and then imports plain `Host` entries with safe fields such as `HostName` / `User` / `Port` / `JumpHost`. Wildcard blocks (`Host *`) and entries containing executable directives such as `ProxyCommand` are skipped. Imported hosts default to `agent` authentication and no password is written.
+- New modules: `lib/hosts.js` (option and jump-chain validation), `lib/identity.js` (known_hosts and key management), `lib/jump.js` (ProxyCommand hop helper), `lib/operations.js` (batch, audit, live preview), `lib/transfer.js` (resume/retry/verify validation) and `lib/terminal.js` (standalone terminal). `test/features.mjs` covers the offline behaviour; `test/ssh-loopback.mjs` is an optional loopback integration test that needs `ssh2` installed separately.
+
+## [2.5.0] - 2026-11-26
+
+
+### Added
+
+- **FTP / FTPS / SFTP site support**: the vault gains a `sites` table protected by the same AES-256-GCM ciphertext as the SSH hosts, with a separate alias namespace — one machine's SFTP endpoint and its SSH record can share a name. Two new model-facing tools:
+  - `ftp_sites`: `list` / `show` / `add` / `update` / `remove`, covering `ftp` (cleartext), `ftps` (explicit or implicit TLS) and `sftp`, plus an optional `rootPath` for relative paths, `caCert`, and `insecure` (self-signed labs only).
+  - `ftp`: `list` / `stat` / `download` / `upload` / `delete` / `mkdir` / `rmdir` / `rename` / `chmod`, with a `files` array for batch transfers (each item fails independently and is reported separately).
+- Transport selection: FTP and FTPS go through the system curl with **every variable parameter — password and URL included — passed on stdin as a config file**, so argv only ever holds `-K -` and the password never shows up in the process table. SFTP reuses the OpenSSH `sftp.exe`, the vault `known_hosts`, and the existing askpass mechanism, so the batch script contains no credentials either.
+- Failure classification aimed at repair rather than description: TLS handshake, rejected login, missing path, blocked passive port range and insufficient permission each get their own actionable advice. curl's numeric error codes are matched before any message text, so a localized system cannot skew the verdict.
+- New `lib/ftp.js` (protocol engine) and `lib/locales/ftp.js` (bilingual messages); the conversation gains an `ftp` terminal card.
+
+### Added (settings UI)
+
+- **A new FTP sites section in Settings → SSH Connections**: the site list, add / edit / delete and "Test connection", rendered separately from the host list. The form shows fields per protocol (`ftp` keeps the basics; `ftps` adds the mode selector, a CA certificate path and "skip certificate verification"; `sftp` adds key authentication with key upload).
+- Four new settings actions: `saveSite`, `removeSite`, `revealSite` and `testSite`; the `list` response now carries a `sites` field (older clients can ignore it — the shape is otherwise unchanged).
+- "Test connection" performs a real connection and **lists the directory** rather than merely handshaking: a misconfigured chroot, a wrong `rootPath` or a blocked passive port range all show up immediately, and a failure reuses the tool-side category attribution (auth / path / TLS …).
+- Sites are not health-checked automatically: every check is a real handshake (plus TLS for FTPS), so auto-checking would be slow and would leave a trail of login records on the server. The dot reflects only what was tested during this session.
+
+### Changed
+
+- `client.js` registers one more `tool.call.toolview` key, `ftp`, rendered as the same terminal card as the SSH tools.
+
+### Notes
+
+- Cleartext `ftp://` sends both the password and the file contents unencrypted; `ftp_sites` warns when such a site is saved. Prefer TLS or SFTP when the server supports them.
+- FTP has no recursive transfer of its own, so `recursive` only takes effect on `protocol=sftp` sites; other protocols refuse up front instead of appearing to succeed.
+- A real-target run (CentOS 7.9 + vsftpd 3.0.2 + OpenSSH 7.4, `npm run test:live:ftp`, 53 checks) surfaced two defects that no offline test could catch:
+  - **`sftp -b` is incompatible with password authentication.** Passing `-b` makes sftp add `BatchMode=yes` to the underlying ssh, and `BatchMode=yes` disables every interactive prompt — which is exactly the mechanism askpass uses to hand over a password. Password-authenticated SFTP sites therefore always failed with `Permission denied`. The fix puts `-o BatchMode=no` before `-b`, since ssh honours the first setting it sees.
+  - **curl resolves FTP URL paths relative to the login directory.** `/a/b` is walked segment by segment from the login directory, so absolute paths returned 550. The fix sends `quote = "CWD /"` first, pinning the base to the server root.
+- Two further findings are server configuration, documented under Known limitations: vsftpd without `pam_service_name` looks for `/etc/pam.d/ftp` (CentOS ships only `vsftpd`, so every account gets 530); and the default `require_ssl_reuse=YES` makes Windows Schannel curl fail the data channel with 522.
+- Four new test files:`test/ftp-unit.mjs` (97 checks on parameters, URLs, escaping and classification), `test/ftp-e2e.mjs` (23 checks that drive a real curl against a built-in minimal FTP server), `test/ftp-host.mjs` (34 checks on `ftp_sites` against a real vault, including masking), `test/live-ftp.mjs` (53 checks against a real CentOS target covering SFTP, FTP and FTPS end to end), `test/live-settings-site.mjs` (33 checks driving the settings API against a real vault and a real FTP server), and `test/client-render.mjs` (16 checks that actually call the settings component and assert on the element tree).
+
 ## [2.4.0] - 2026-11-15
 
 ### Added

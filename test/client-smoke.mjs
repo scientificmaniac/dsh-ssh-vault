@@ -210,6 +210,12 @@ check('running 文案', dicts?.zh?.running === '执行中…' && dicts?.en?.runn
 check('noOutput 文案', dicts?.zh?.noOutput === '（无输出）' && dicts?.en?.noOutput === 'No output')
 check('anyFailed 文案', dicts?.zh?.anyFailed === '有失败' && dicts?.en?.anyFailed === 'Failed')
 check('shellLabel 文案', dicts?.zh?.shellLabel === 'shell' && dicts?.en?.shellLabel === 'shell')
+// 站点管理的界面文案：这几条是设置页新增分区真正会显示的，缺一条就是界面上出现键名。
+check('站点分区标题', dicts?.zh?.sitesTitle === 'FTP 站点' && dicts?.en?.sitesTitle === 'FTP sites')
+check('站点新增按钮', dicts?.zh?.addSite === '添加站点' && dicts?.en?.addSite === 'Add site')
+check('站点协议选项齐全', ['siteProtocolFtp', 'siteProtocolFtps', 'siteProtocolSftp']
+  .every((key) => typeof dicts?.zh?.[key] === 'string' && typeof dicts?.en?.[key] === 'string'))
+check('站点风险徽章', typeof dicts?.zh?.siteInsecureBadge === 'string' && typeof dicts?.zh?.siteCleartextBadge === 'string')
 
 // —— settings.section：注册参数与 label 跟随语言 ——
 const settingsEntry = env.registrations.find((item) => item.options.name === 'settings.section')
@@ -237,7 +243,7 @@ check('宿主没给 t 时退回 fallbackT', typeof providerWithoutT?.props?.valu
 // —— 对话内卡片：三个 toolview key + commandview ——
 const toolEntries = env.registrations.filter((item) => item.options.name === 'tool.call.toolview')
 const toolKeys = toolEntries.map((item) => item.options.key)
-for (const key of ['ssh_run', 'ssh_probe', 'ssh_transfer', 'ssh_tunnel']) {
+for (const key of ['ssh_run', 'ssh_probe', 'ssh_transfer', 'ssh_tunnel', 'ftp']) {
   check(`注册 tool.call.toolview:${key}`, toolKeys.includes(key), toolKeys.join(','))
 }
 check('toolview 都带 locale', toolEntries.every((item) => item.options.locale === 'ssh-vault'))

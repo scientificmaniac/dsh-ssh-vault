@@ -31,9 +31,8 @@ In one sentence: it protects **credentials at rest**, not a machine that has alr
 - **The remote host keeps artifacts.** `detach` and background tasks write log files under `/tmp`
   (`.dsh-ssh-*.log`) that may contain command output. Judge the target's accessibility accordingly and clean
   up after the task.
-- **`known_hosts` uses `accept-new`.** The first connection trusts and records the host key; later changes
-  are rejected. That defends against a later man-in-the-middle, not one present at first contact. Use
-  `sshConfigFile` if you need strict mode.
+- The default `accept-new` trusts first contact. Set `hostKeyPolicy: "strict"` before connecting and verify the SHA256 fingerprint independently before confirming trust. Scanning requires direct access.
+- Live previews and final output can contain sensitive data. Encrypted backups exclude private key files.
 - **A timeout is not a stop.** When the local client is interrupted the remote command may still be running.
   The plugin says so explicitly; prefer `detach` where the conditions allow.
 

@@ -19,6 +19,44 @@ window.__ModuleLoader__.load({
     // —— 文案：全部经宿主的 locale 服务提供，这里只维护中英两份字典 ——
     const DICT = {
       zh: {
+        importConfig: '导入 SSH config',
+        configPrompt: '仅导入固定主机，默认使用 SSH Agent 和严格指纹检查。请核对下方别名，确认后将自动测试连接。',
+        skipped: '已跳过的段和指令',
+        openTerminal: '打开交互终端',
+        terminalPrompt: '在运行 DSH 的 Windows 桌面打开独立 SSH 窗口？锁定保险库不会关闭该窗口。',
+        backupTitle: '加密备份与恢复',
+        backupHint: '仅导出主机和站点记录。请另存私钥文件、已知指纹和外部凭据。恢复时不会启动隧道，任一别名冲突会取消整次导入。',
+        backupPassword: '独立备份口令，至少 12 个字符',
+        exportBackup: '下载加密备份',
+        importBackup: '导入加密备份',
+        importPrompt: '请仅导入自己的可信备份。导入后设置页将自动测试 SSH 主机。确认导入？',
+        restored: '已导入 {hosts} 台主机、{sites} 个站点',
+        invalidBackup: '无法读取备份文件，请检查格式与大小。',
+        lock: '锁定保险库',
+        unlock: '解锁',
+        master: '主口令',
+        lockHint: '保险库已锁定。首次使用时输入的主口令将用于创建保险库。',
+        search: '按别名、备注或标签搜索主机',
+        noMatches: '没有匹配的主机',
+        jump: '跳板主机别名',
+        direct: '留空直连',
+        compression: '启用压缩',
+        strict: '只连接已信任指纹的主机',
+        identity: '指纹与密钥',
+        stored: '已保存的主机指纹',
+        scan: '读取远端指纹',
+        unknownKey: '暂无已保存的指纹',
+        verifyHint: '扫描结果未经验证。请通过管理员或控制台独立核对指纹，再决定是否信任。',
+        trust: '信任',
+        forget: '移除',
+        trustPrompt: '已通过可信渠道独立核对以下指纹，确认信任？',
+        forgetPrompt: '确认移除以下指纹？同一地址和端口的 SSH 与 SFTP 连接会受影响。未启用严格检查时，下次连接可能自动接受新指纹。',
+        keyPair: '生成登录密钥',
+        generate: '生成密钥对',
+        deploy: '部署公钥并测试登录',
+        deployPrompt: '确认将此公钥添加到该账号的 authorized_keys？当前登录方式会保留。',
+        verified: '密钥登录验证成功。可在编辑中选择密钥认证并填写下方私钥路径和口令。',
+        keyHint: '输入新私钥的保护口令。私钥保存在保险库的 keys 目录，部署仅适用于 POSIX 主机。',
         sectionTitle: 'SSH 连接',
         heading: 'SSH 连接',
         intro: '集中管理远程主机。地址、端口、账号与口令都保存在加密保险库中，对话里只用别名。',
@@ -108,8 +146,75 @@ window.__ModuleLoader__.load({
         vmCompatDisabled: '已由配置关闭',
         vmCompatRecheck: '重新检查',
         vmCompatChecking: '检查中…',
+        sitesTitle: 'FTP 站点',
+        sitesIntro: '把 FTP / FTPS / SFTP 站点也存进同一个保险库，对话里按别名上传、下载与整理文件。'
+          + '站点凭据与 SSH 主机一样加密，浏览器永远拿不到口令。',
+        sitesEmpty: '还没有配置任何 FTP 站点。',
+        addSite: '添加站点',
+        siteAlias: '别名',
+        siteHost: '站点地址',
+        sitePort: '端口',
+        sitePortAuto: '留空按协议默认',
+        siteProtocol: '协议',
+        siteFtpsMode: 'FTPS 模式',
+        siteFtpsExplicit: '显式（21 端口，AUTH TLS）',
+        siteFtpsImplicit: '隐式（990 端口，直接 TLS）',
+        siteRootPath: '远端根目录',
+        siteRootPathHint: '相对路径按它解析，例如 /www/site；留空表示服务器根',
+        siteAuthType: '认证方式',
+        siteInsecure: '跳过证书校验',
+        siteInsecureHint: '仅用于自签证书的实验环境；开启后不再验证服务器身份。',
+        siteCaCert: 'CA 证书路径（可选）',
+        siteConfirmRemove: '确定要删除站点 {alias} 吗？保险库中的凭据会一并移除。',
+        siteTestOk: '站点可读',
+        siteTestFail: '站点不可用',
+        siteProtocolSftp: 'SFTP',
+        siteProtocolFtp: 'FTP（明文）',
+        siteProtocolFtps: 'FTPS',
+        siteInsecureBadge: '不校验证书',
+        siteCleartextBadge: '明文',
+        siteRootBadge: '根目录',
+        siteUpdatedAt: '更新于',
       },
       en: {
+        importConfig: 'Import SSH config',
+        configPrompt: 'Import literal hosts with SSH Agent and strict host key checks. Verify these aliases before import. Settings will test the connections.',
+        skipped: 'Skipped sections and directives',
+        openTerminal: 'Open terminal',
+        terminalPrompt: 'Open an SSH window on the Windows desktop running DSH? Locking the vault leaves this window open.',
+        backupTitle: 'Encrypted backup and restore',
+        backupHint: 'Only host and site records are portable. Keep key files, trusted fingerprints and external credentials separately. Import ignores tunnel definitions and stops on alias conflicts.',
+        backupPassword: 'Separate backup password, at least 12 characters',
+        exportBackup: 'Download encrypted backup',
+        importBackup: 'Import encrypted backup',
+        importPrompt: 'Import only your own trusted backup. Settings will automatically test imported SSH hosts. Continue?',
+        restored: 'Imported {hosts} hosts and {sites} sites',
+        invalidBackup: 'Cannot read the backup. Check file format and size.',
+        lock: 'Lock vault',
+        unlock: 'Unlock',
+        master: 'Master password',
+        lockHint: 'Vault locked. On first use, the password you enter creates the vault.',
+        search: 'Search hosts by alias, notes or tag',
+        noMatches: 'No matching hosts',
+        jump: 'Jump host alias',
+        direct: 'Leave blank for direct access',
+        compression: 'Enable compression',
+        strict: 'Require a trusted host key',
+        identity: 'Fingerprints and keys',
+        stored: 'Saved host fingerprints',
+        scan: 'Scan host keys',
+        unknownKey: 'No saved fingerprints',
+        verifyHint: 'Scanned keys are unverified. Confirm fingerprints with the administrator or console before trusting them.',
+        trust: 'Trust',
+        forget: 'Forget',
+        trustPrompt: 'Have you independently verified this fingerprint and want to trust it?',
+        forgetPrompt: 'Forget this fingerprint for all SSH and SFTP connections to this endpoint? Non-strict connections may automatically accept a new key.',
+        keyPair: 'Generate login key',
+        generate: 'Generate key pair',
+        deploy: 'Deploy public key and test login',
+        deployPrompt: 'Add this public key to authorized_keys? Current login settings will be preserved.',
+        verified: 'Key login verified. Edit the host to use the private key path below and its passphrase.',
+        keyHint: 'Enter a new key passphrase. Private keys are saved in the vault keys directory. Deployment requires a POSIX host.',
         sectionTitle: 'SSH Connections',
         heading: 'SSH Connections',
         intro: 'Manage remote hosts in one place. Address, port, account and password live in an encrypted vault; the conversation only uses aliases.',
@@ -199,6 +304,35 @@ window.__ModuleLoader__.load({
         vmCompatDisabled: 'disabled by configuration',
         vmCompatRecheck: 'Re-check',
         vmCompatChecking: 'Checking…',
+        sitesTitle: 'FTP sites',
+        sitesIntro: 'FTP / FTPS / SFTP sites live in the same encrypted vault, so the conversation can upload, '
+          + 'download and tidy files by alias. Credentials are encrypted like SSH hosts and never reach the browser.',
+        sitesEmpty: 'No FTP sites configured yet.',
+        addSite: 'Add site',
+        siteAlias: 'Alias',
+        siteHost: 'Site address',
+        sitePort: 'Port',
+        sitePortAuto: 'Blank uses the protocol default',
+        siteProtocol: 'Protocol',
+        siteFtpsMode: 'FTPS mode',
+        siteFtpsExplicit: 'Explicit (port 21, AUTH TLS)',
+        siteFtpsImplicit: 'Implicit (port 990, TLS from the start)',
+        siteRootPath: 'Remote root',
+        siteRootPathHint: 'Relative paths resolve against it, e.g. /www/site; blank means the server root',
+        siteAuthType: 'Authentication',
+        siteInsecure: 'Skip certificate verification',
+        siteInsecureHint: 'Only for lab setups with self-signed certificates; the server identity is no longer checked.',
+        siteCaCert: 'CA certificate path (optional)',
+        siteConfirmRemove: 'Delete site {alias}? Its credentials are removed from the vault too.',
+        siteTestOk: 'Site is readable',
+        siteTestFail: 'Site is unusable',
+        siteProtocolSftp: 'SFTP',
+        siteProtocolFtp: 'FTP (cleartext)',
+        siteProtocolFtps: 'FTPS',
+        siteInsecureBadge: 'no cert check',
+        siteCleartextBadge: 'cleartext',
+        siteRootBadge: 'root',
+        siteUpdatedAt: 'updated',
       },
     }
     // —— 界面语言：交给宿主的 locale 服务 ——
@@ -300,6 +434,12 @@ window.__ModuleLoader__.load({
       danger: { borderColor: C.bad, color: C.bad },
       card: { border: `0.5px solid ${C.borderSubtle}`, borderRadius: C.radiusMd, background: C.surface, padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' },
       hostBlock: { display: 'flex', flexDirection: 'column', gap: '8px' },
+      // 分区之间用一条分隔线划开：主机与 FTP 站点是两套独立的概念，
+      // 只靠间距分隔时，滚到中间会分不清哪些卡片属于哪一节。
+      section: { display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px', paddingTop: '16px', borderTop: `0.5px solid ${C.borderSubtle}` },
+      sectionHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
+      sectionTitle: { margin: 0, fontSize: '13px', fontWeight: 600, color: C.text },
+      sectionIntro: { margin: '4px 0 0', fontSize: '12px', color: C.textDim, lineHeight: 1.5, maxWidth: '68ch' },
       cardHead: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       alias: { fontWeight: 600, fontSize: '13px' },
       badge: { border: `0.5px solid ${C.border}`, borderRadius: '999px', padding: '1px 8px', fontSize: '11px', color: C.textDim },
@@ -452,6 +592,7 @@ window.__ModuleLoader__.load({
     function authBadges(host, t) {
       const badges = []
       if (host.authType === 'key') badges.push(t('keyBadge'))
+      else if (host.authType === 'agent') badges.push(t('agentBadge'))
       else if (host.hasPassword) badges.push(t('passwordBadge'))
       else badges.push(t('noPasswordBadge'))
       if (host.hasSudoPassword) badges.push(t('sudoBadge'))
@@ -492,6 +633,9 @@ window.__ModuleLoader__.load({
       const [keyFile, setKeyFile] = useState(null)
       const [keyFileError, setKeyFileError] = useState('')
       const [passphrase, setPassphrase] = useState('')
+      const [jump, setJump] = useState(existing?.jump ?? '')
+      const [strict, setStrict] = useState(existing?.hostKeyPolicy === 'strict')
+      const [compression, setCompression] = useState(existing?.compression === true)
       const [shell, setShell] = useState(existing ? existing.shell : 'bash')
       const [description, setDescription] = useState(existing ? existing.description : '')
       const [tags, setTags] = useState(existing && existing.tags.length > 0 ? existing.tags.join(', ') : '')
@@ -519,7 +663,7 @@ window.__ModuleLoader__.load({
           setError(t('errorRequired'))
           return
         }
-        if (authType === 'password' && password.length === 0 && !(existing && existing.hasPassword)) {
+        if (authType === 'password' && password.length === 0 && !(existing?.hasPassword || existing?.credentialRef)) {
           setError(t('errorRequired'))
           return
         }
@@ -531,14 +675,15 @@ window.__ModuleLoader__.load({
           host: host.trim(),
           port: Number(port),
           username: username.trim(),
-          authType,
+          authType, jump: jump.trim(), compression,
+          hostKeyPolicy: strict ? 'strict' : 'accept-new',
           shell,
           description,
           tags: tags.split(',').map((tag) => tag.trim()).filter((tag) => tag.length > 0),
           bindAddress,
         }
         if (authType === 'password') payload.password = password
-        else {
+        else if (authType === 'key') {
           payload.privateKeyPath = keyPath.trim()
           if (passphrase.length > 0) payload.passphrase = passphrase
           if (keyFile) {
@@ -578,12 +723,15 @@ window.__ModuleLoader__.load({
             t('authPassword')),
           h('label', { style: S.row },
             h('input', { type: 'radio', checked: authType === 'key', onChange: () => setAuthType('key') }),
-            t('authKey'))),
+            t('authKey')),
+          h('label', { style: S.row },
+            h('input', { type: 'radio', checked: authType === 'agent', onChange: () => setAuthType('agent') }),
+            'SSH Agent')),
 
         authType === 'password'
           ? h(Field, { label: t('password'), hint: existing && existing.hasPassword ? t('passwordKeep') : undefined },
             h('input', { style: S.input, type: 'password', value: password, autoComplete: 'new-password', onChange: (e) => setPassword(e.target.value) }))
-          : h('div', { style: S.fields },
+          : authType === 'agent' ? null : h('div', { style: S.fields },
             h(Field, { label: t('keyUpload'), hint: `${t('keyUploadHint')}　${t('keyAcceptHint')}` },
               // 原生 file input 自带边框与内边距，塞进 28px 的输入框里就会像截图那样错位。
               // 隐藏它、用自己的按钮当触发器，高度与圆角便与其它控件一致。
@@ -623,8 +771,229 @@ window.__ModuleLoader__.load({
               h('input', { style: S.input, type: 'password', autoComplete: 'new-password', value: passphrase, onChange: (e) => setPassphrase(e.target.value) }))),
 
         h('div', { style: S.fields },
+          h(Field, { label: t('jump') },
+            h('input', { style: S.input, value: jump, placeholder: t('direct'), onChange: (e) => setJump(e.target.value) })),
           h(Field, { label: t('shell'), hint: t('shellHint') },
             h('input', { style: S.input, value: shell, placeholder: 'bash', onChange: (e) => setShell(e.target.value) })),
+          h(Field, { label: t('bindAddress') },
+            h('input', { style: S.input, value: bindAddress, onChange: (e) => setBindAddress(e.target.value) })),
+          h(Field, { label: t('description') },
+            h('input', { style: S.input, value: description, onChange: (e) => setDescription(e.target.value) })),
+          h(Field, { label: t('tags') },
+            h('input', { style: S.input, value: tags, onChange: (e) => setTags(e.target.value) }))),
+
+        h('div', { style: S.row },
+          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: strict, onChange: (e) => setStrict(e.target.checked) }), t('strict')),
+          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: compression, onChange: (e) => setCompression(e.target.checked) }), t('compression'))),
+        error.length > 0 ? h('div', { style: S.error }, error) : null,
+        h('div', { style: S.row },
+          h('button', { 'data-variant': 'primary', style: { ...S.button, ...S.primary }, disabled: busy, onClick: submit }, t('save')),
+          h('button', { style: S.button, disabled: busy, onClick: props.onCancel }, t('cancel'))))
+    }
+
+    /**
+     * FTP 站点的「新增／编辑」表单。
+     *
+     * 与 {@link HostForm} 刻意分成两个组件而不是塞进同一个：两者的字段集只在
+     * 「别名 / 地址 / 端口 / 账号 / 口令」上重合，其余完全不搭——主机有 shell 与 sudo，
+     * 站点有协议、FTPS 模式、远端根目录与证书选项。合在一起会让一半字段永远不适用。
+     *
+     * 编辑时同样先 `revealSite` 取回真实地址（列表里是脱敏值），否则一保存就把
+     * `192.168.*.*` 写回保险库，站点从此连不上。
+     *
+     * @param props - `record` 为要编辑的站点视图（新增时为 null）。
+     */
+    function SiteForm(props) {
+      const t = useT()
+      const existing = props.record
+      const [alias, setAlias] = useState(existing ? existing.alias : '')
+      const [host, setHost] = useState('')
+      const [port, setPort] = useState(existing && existing.port > 0 ? String(existing.port) : '')
+      const [username, setUsername] = useState('')
+      const [protocol, setProtocol] = useState(existing ? existing.protocol : 'ftp')
+      const [ftpsMode, setFtpsMode] = useState(existing && existing.ftpsMode ? existing.ftpsMode : 'explicit')
+      const [rootPath, setRootPath] = useState(existing ? existing.rootPath : '')
+      const [authType, setAuthType] = useState(existing ? existing.authType : 'password')
+      const [password, setPassword] = useState('')
+      const [keyPath, setKeyPath] = useState(existing && existing.privateKeyPath ? existing.privateKeyPath : '')
+      const [keyFile, setKeyFile] = useState(null)
+      const [keyFileError, setKeyFileError] = useState('')
+      const [passphrase, setPassphrase] = useState('')
+      const [insecure, setInsecure] = useState(existing ? existing.insecure === true : false)
+      const [caCert, setCaCert] = useState(existing ? existing.caCert : '')
+      const [bindAddress, setBindAddress] = useState(existing ? existing.bindAddress : '')
+      const [description, setDescription] = useState(existing ? existing.description : '')
+      const [tags, setTags] = useState(existing && existing.tags.length > 0 ? existing.tags.join(', ') : '')
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+
+      useEffect(() => {
+        if (!existing) return undefined
+        let alive = true
+        call('revealSite', { alias: existing.alias }).then((result) => {
+          if (!alive || !result.ok) return
+          setHost(result.value.host ?? '')
+          setPort(result.value.port ? String(result.value.port) : '')
+          setUsername(result.value.username ?? '')
+          setRootPath(result.value.rootPath ?? '')
+        })
+        return () => { alive = false }
+      }, [existing])
+
+      // 切换协议时端口要跟着默认值走，否则从 ftp:21 改成隐式 FTPS 会继续停在 21 上，
+      // 握手必然失败，而错误只会说「TLS 失败」。
+      const changeProtocol = (next) => {
+        if (next !== 'sftp') setAuthType('password')
+        setProtocol(next)
+        setPort('')
+      }
+
+      const submit = async () => {
+        setError('')
+        if (alias.trim().length === 0 || host.trim().length === 0 || username.trim().length === 0) {
+          setError(t('errorRequired'))
+          return
+        }
+        const needsPassword = authType === 'password' && password.length === 0 && !(existing && existing.hasPassword)
+        if (needsPassword) {
+          setError(t('errorRequired'))
+          return
+        }
+        setBusy(true)
+        const payload = {
+          alias: alias.trim(),
+          ...(existing !== null ? { renameFrom: existing.alias } : {}),
+          host: host.trim(),
+          ...(port.trim().length > 0 ? { port: Number(port) } : {}),
+          username: username.trim(),
+          protocol,
+          ...(protocol === 'ftps' ? { ftpsMode, insecure } : {}),
+          rootPath,
+          description,
+          tags: tags.split(',').map((tag) => tag.trim()).filter((tag) => tag.length > 0),
+          bindAddress,
+          ...(protocol === 'ftps' && caCert.trim().length > 0 ? { caCert: caCert.trim() } : {}),
+        }
+        if (authType === 'password') payload.password = password
+        else if (authType === 'agent') payload.authType = 'agent'
+        else {
+          payload.authType = 'key'
+          payload.privateKeyPath = keyPath.trim()
+          if (passphrase.length > 0) payload.passphrase = passphrase
+          if (keyFile) {
+            try {
+              payload.privateKeyFile = { name: keyFile.name, base64: await readAsBase64(keyFile) }
+            } catch {
+              setBusy(false)
+              setError(t('transportError'))
+              return
+            }
+          }
+        }
+        const result = await call('saveSite', payload, t)
+        setBusy(false)
+        if (!result.ok) {
+          setError(result.error)
+          return
+        }
+        props.onDone(alias.trim())
+      }
+
+      return h('div', { style: S.form },
+        h('div', { style: S.fields },
+          h(Field, { label: t('siteAlias') },
+            h('input', { style: S.input, value: alias, onChange: (e) => setAlias(e.target.value) })),
+          h(Field, { label: t('siteHost') },
+            h('input', { style: S.input, value: host, placeholder: 'ftp.example.com', onChange: (e) => setHost(e.target.value) })),
+          h(Field, { label: t('sitePort'), hint: t('sitePortAuto') },
+            h('input', { style: S.input, value: port, inputMode: 'numeric', onChange: (e) => setPort(e.target.value) })),
+          h(Field, { label: t('username') },
+            h('input', { style: S.input, value: username, onChange: (e) => setUsername(e.target.value) }))),
+
+        h('div', { style: S.row },
+          h('span', { style: S.label }, t('siteProtocol')),
+          h('label', { style: S.row },
+            h('input', { type: 'radio', checked: protocol === 'ftp', onChange: () => changeProtocol('ftp') }),
+            t('siteProtocolFtp')),
+          h('label', { style: S.row },
+            h('input', { type: 'radio', checked: protocol === 'ftps', onChange: () => changeProtocol('ftps') }),
+            t('siteProtocolFtps')),
+          h('label', { style: S.row },
+            h('input', { type: 'radio', checked: protocol === 'sftp', onChange: () => changeProtocol('sftp') }),
+            t('siteProtocolSftp'))),
+
+        protocol === 'ftps'
+          ? h('div', null,
+            h('div', { style: S.row },
+              h('span', { style: S.label }, t('siteFtpsMode')),
+              h('label', { style: S.row },
+                h('input', { type: 'radio', checked: ftpsMode === 'explicit', onChange: () => setFtpsMode('explicit') }),
+                t('siteFtpsExplicit')),
+              h('label', { style: S.row },
+                h('input', { type: 'radio', checked: ftpsMode === 'implicit', onChange: () => setFtpsMode('implicit') }),
+                t('siteFtpsImplicit'))),
+            h('label', { style: { ...S.row, alignItems: 'flex-start' } },
+              h('input', { type: 'checkbox', checked: insecure, onChange: (e) => setInsecure(e.target.checked) }),
+              h('span', null,
+                h('span', { style: S.label }, t('siteInsecure')),
+                h('span', { style: S.hint }, t('siteInsecureHint')))),
+            h(Field, { label: t('siteCaCert') },
+              h('input', { style: S.input, value: caCert, placeholder: 'C:\\certs\\ca.pem', onChange: (e) => setCaCert(e.target.value) })))
+          : null,
+
+        h('div', { style: S.row },
+          h('span', { style: S.label }, t('siteAuthType')),
+          h('label', { style: S.row },
+            h('input', { type: 'radio', checked: authType === 'password', onChange: () => setAuthType('password') }),
+            t('authPassword')),
+          protocol === 'sftp'
+            ? h('label', { style: S.row },
+              h('input', { type: 'radio', checked: authType === 'key', onChange: () => setAuthType('key') }),
+              t('authKey'))
+            : null,
+          protocol === 'sftp' ? h('label', { style: S.row },
+            h('input', { type: 'radio', checked: authType === 'agent', onChange: () => setAuthType('agent') }), 'SSH Agent') : null),
+
+        authType === 'key' && protocol === 'sftp'
+          ? h('div', { style: S.fields },
+            h(Field, { label: t('keyUpload'), hint: t('keyUploadHint') },
+              h('label', { style: { ...S.button, alignSelf: 'flex-start' } },
+                t('chooseFile'),
+                h('input', {
+                  type: 'file',
+                  accept: '.pem,.key,.ppk,.openssh,application/x-pem-file',
+                  style: { display: 'none' },
+                  onChange: async (e) => {
+                    const picked = e.target.files && e.target.files[0] ? e.target.files[0] : null
+                    setKeyFileError('')
+                    if (picked === null) {
+                      setKeyFile(null)
+                      return
+                    }
+                    const problem = await inspectKeyFile(picked, t)
+                    if (problem !== null) {
+                      setKeyFile(null)
+                      setKeyFileError(problem)
+                      e.target.value = ''
+                      return
+                    }
+                    setKeyFile(picked)
+                  },
+                })),
+              h('span', { style: keyFileError.length > 0 ? S.badText : S.hint },
+                keyFileError.length > 0
+                  ? keyFileError
+                  : keyFile ? `${t('keyUploaded')}: ${keyFile.name}` : t('noFileChosen'))),
+            h(Field, { label: t('keyPath') },
+              h('input', { style: S.input, value: keyPath, placeholder: 'C:\\keys\\id_rsa', onChange: (e) => setKeyPath(e.target.value) })),
+            h(Field, { label: t('passphrase'), hint: t('passphraseHint') },
+              h('input', { style: S.input, type: 'password', autoComplete: 'new-password', value: passphrase, onChange: (e) => setPassphrase(e.target.value) })))
+          : authType === 'agent' ? null : h(Field, { label: t('password'), hint: existing && existing.hasPassword ? t('passwordKeep') : undefined },
+            h('input', { style: S.input, type: 'password', value: password, autoComplete: 'new-password', onChange: (e) => setPassword(e.target.value) })),
+
+        h('div', { style: S.fields },
+          h(Field, { label: t('siteRootPath'), hint: t('siteRootPathHint') },
+            h('input', { style: S.input, value: rootPath, placeholder: '/www/site', onChange: (e) => setRootPath(e.target.value) })),
           h(Field, { label: t('bindAddress') },
             h('input', { style: S.input, value: bindAddress, onChange: (e) => setBindAddress(e.target.value) })),
           h(Field, { label: t('description') },
@@ -726,6 +1095,132 @@ window.__ModuleLoader__.load({
     }
 
     /** 设置页主体。 */
+    function VaultControls({ state, reload }) {
+      const t = useT()
+      const [password, setPassword] = useState('')
+      const [error, setError] = useState('')
+      const [notice, setNotice] = useState('')
+      const [busy, setBusy] = useState(false)
+      const perform = async (action, file) => {
+        if (action === 'restore' && !window.confirm(t('importPrompt'))) return
+        setError('')
+        setNotice('')
+        setBusy(true)
+        try {
+          if (file && file.size > 15 * 1024 * 1024) throw new Error('size')
+          const payload = file ? { password, confirm: true, backup: JSON.parse(await file.text()) }
+            : action === 'lock' ? {} : { password }
+          const response = await call(action, payload, t)
+          if (!response.ok) { setError(response.error); return }
+          setPassword('')
+          if (action === 'backup') {
+            const link = document.createElement('a')
+            link.download = `ssh-vault-${new Date().toISOString().slice(0, 10)}.json`
+            link.href = URL.createObjectURL(new Blob([JSON.stringify(response.value)], { type: 'application/json' }))
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+          } else {
+            if (action === 'restore') setNotice(t('restored', response.value))
+            await reload()
+          }
+        } catch { setError(t('invalidBackup')) } finally { setBusy(false) }
+      }
+      const importHosts = async (file) => {
+        setBusy(true)
+        setError('')
+        setNotice('')
+        try {
+          if (file.size > 262144) throw new Error('256 KiB')
+          const text = await file.text()
+          const preview = await call('importConfig', { text }, t)
+          if (!preview.ok) { setError(preview.error); return }
+          const { aliases, ignored, skipped } = preview.value
+          const details = `${t('skipped')} · ${[...skipped, ...ignored].join(', ') || '—'}`
+          if (!aliases.length) { setError(details); return }
+          if (!window.confirm([t('configPrompt'), aliases.join(', '), details].join('\n\n'))) return
+          const result = await call('importConfig', { text, confirm: true }, t)
+          if (!result.ok) setError(result.error)
+          else { setNotice(t('restored', result.value)); await reload() }
+        } catch { setError(t('invalidBackup')) } finally { setBusy(false) }
+      }
+      const input = h('input', {
+        style: { ...S.input, flex: 1 }, type: 'password', autoComplete: 'new-password',
+        value: password, placeholder: t(state.locked ? 'master' : 'backupPassword'),
+        onChange: (e) => setPassword(e.target.value),
+      })
+      const failure = error ? h('div', { style: S.error }, error) : null
+      if (state.locked) return h('div', { style: S.card },
+        h('p', { style: S.hint }, t('lockHint')),
+        h('div', { style: S.row }, input,
+          h('button', { style: S.button, disabled: busy || !password, onClick: () => perform('unlock') }, t('unlock'))), failure)
+      return h('div', { style: S.card },
+        h('label', { style: S.button }, t('importConfig'),
+          h('input', { type: 'file', style: { display: 'none' }, disabled: busy,
+            onChange: (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) importHosts(file) } })),
+        state.keyMode === 'passphrase' ? h('button', { style: S.button, disabled: busy, onClick: () => perform('lock') }, t('lock')) : null,
+        h('details', null,
+          h('summary', { style: { cursor: 'pointer' } }, t('backupTitle')),
+          h('p', { style: S.hint }, t('backupHint')),
+          h('div', { style: S.row }, input,
+            h('button', { style: S.button, disabled: busy || password.length < 12, onClick: () => perform('backup') }, t('exportBackup')),
+            h('label', { style: S.button }, t('importBackup'), h('input', {
+              type: 'file', style: { display: 'none' }, accept: '.json', disabled: busy || !password,
+              onChange: (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) perform('restore', file) },
+            })))),
+        notice ? h('span', { style: S.okText }, notice) : null, failure)
+    }
+
+    function IdentityPanel({ alias }) {
+      const t = useT()
+      const [keys, setKeys] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [message, setMessage] = useState('')
+      const [type, setType] = useState('ed25519')
+      const [passphrase, setPassphrase] = useState('')
+      const [pair, setPair] = useState(null)
+      const [verified, setVerified] = useState(false)
+      const request = async (action, fingerprint) => {
+        if (fingerprint && !window.confirm(t(action + 'Prompt') + '\n' + alias + '\n' + fingerprint)) return
+        setBusy(true)
+        setMessage('')
+        const login = action === 'generate' || action === 'deploy'
+        const result = await call(login ? 'manageKey' : 'identity', {
+          action, alias, fingerprint, confirm: !!fingerprint, ...(login ? { type, passphrase } : {}),
+        }, t)
+        setBusy(false)
+        if (!result.ok) setMessage(result.error)
+        else if (action === 'generate') { setPair(result.value); setVerified(false) }
+        else if (action === 'deploy') { setVerified(true); setPassphrase('') }
+        else setKeys(result.value)
+      }
+      useEffect(() => { request('known') }, [alias])
+      const row = (entry, action) => h('div', { style: S.row, key: action + entry.fingerprint },
+        h('code', { style: { overflowWrap: 'anywhere' } }, entry.type + ' ' + entry.fingerprint),
+        entry.trusted ? h('span', { style: S.okText }, '✓')
+          : h('button', { style: S.miniButton, disabled: busy, onClick: () => request(action, entry.fingerprint) }, t(action)))
+      return h('div', { style: S.form },
+        h('div', { style: S.row }, h('strong', null, t('stored')),
+          h('button', { style: S.button, disabled: busy, onClick: () => request('scan') }, t('scan'))),
+        keys?.known.length === 0 ? h('span', { style: S.hint }, t('unknownKey')) : null,
+        keys?.known.map((entry) => row(entry, 'forget')),
+        keys?.scanned.length ? h('p', { style: S.hint }, t('verifyHint')) : null,
+        keys?.scanned.map((entry) => row(entry, 'trust')),
+        h('details', null, h('summary', { style: { cursor: 'pointer' } }, t('keyPair')),
+          h('p', { style: S.hint }, t('keyHint')),
+          h('div', { style: S.row },
+            h('select', { style: S.button, value: type, onChange: (e) => setType(e.target.value) },
+              h('option', { value: 'ed25519' }, 'Ed25519'), h('option', { value: 'rsa' }, 'RSA 3072')),
+            h('input', { style: { ...S.input, flex: 1 }, type: 'password', autoComplete: 'new-password', placeholder: t('passphrase'),
+              value: passphrase, onChange: (e) => setPassphrase(e.target.value) }),
+            h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('generate') }, t('generate'))),
+          pair ? h('div', null,
+            h('pre', { style: { ...S.pre, overflowWrap: 'anywhere' } }, [pair.privateKeyPath, pair.fingerprint, pair.publicKey].join('\n')),
+            verified ? h('span', { style: S.okText }, t('verified'))
+              : h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('deploy', pair.fingerprint) }, t('deploy'))) : null),
+        busy ? h('span', { style: S.hint }, t('running')) : null,
+        message ? h('div', { style: S.error }, message) : null)
+    }
+
     function SshVaultSettings() {
       const t = useT()
       // t 会随语言切换换引用；两个 useCallback 用 ref 取最新 t，保持依赖稳定——
@@ -733,10 +1228,17 @@ window.__ModuleLoader__.load({
       const tRef = useRef(t)
       tRef.current = t
       const [state, setState] = useState({
-        status: 'loading', hosts: [], error: '', keyMode: '', vaultDir: '', version: '', vmControl: null,
+        status: 'loading', hosts: [], sites: [], error: '', keyMode: '', vaultDir: '', version: '', vmControl: null,
       })
       const [form, setForm] = useState(null)
+      const [query, setQuery] = useState('')
+      const [identity, setIdentity] = useState(null)
+      const filtered = state.hosts.filter((host) => [host.alias, host.description, ...host.tags]
+        .some((value) => String(value ?? '').toLowerCase().includes(query.trim().toLowerCase())))
       const [tests, setTests] = useState({})
+      /** 站点分区的表单与测试结果，与主机那一套完全分开。 */
+      const [siteForm, setSiteForm] = useState(null)
+      const [siteTests, setSiteTests] = useState({})
       /** 「重新检查」按钮的进行中状态。 */
       const [vmCheck, setVmCheck] = useState('idle')
       // 打开按钮的反馈必须留在按钮旁边：失败信息若只出现在页顶，点按钮的人看不到。
@@ -747,9 +1249,22 @@ window.__ModuleLoader__.load({
       const load = useCallback(async () => {
         const result = await call('list', undefined, tRef.current)
         if (result.ok) {
+          if (result.value.locked) {
+            setForm(null)
+            setSiteForm(null)
+            setIdentity(null)
+            setTests({})
+            setSiteTests({})
+            setHealth({})
+            setQuery('')
+          }
           setState({
             status: 'ready',
+            locked: result.value.locked === true,
+            terminal: result.value.terminal === true,
             hosts: result.value.hosts,
+            // `sites` 是后加的字段：老宿主进程不返回它时退回空数组，主机管理照旧。
+            sites: Array.isArray(result.value.sites) ? result.value.sites : [],
             error: '',
             keyMode: result.value.keyMode,
             vaultDir: result.value.vaultDir,
@@ -758,7 +1273,7 @@ window.__ModuleLoader__.load({
           })
         } else {
           setState({
-            status: 'ready', hosts: [], error: result.error, keyMode: '', vaultDir: '', version: '', vmControl: null,
+            status: 'ready', hosts: [], sites: [], error: result.error, keyMode: '', vaultDir: '', version: '', vmControl: null,
           })
         }
       }, [])
@@ -778,6 +1293,14 @@ window.__ModuleLoader__.load({
       }
 
       useEffect(() => { load() }, [load])
+      useEffect(() => {
+        if (state.keyMode !== 'passphrase') return
+        const timer = setInterval(async () => {
+          const response = await call('lockState')
+          if (response.ok && response.value.locked !== state.locked) load()
+        }, 3000)
+        return () => clearInterval(timer)
+      }, [state.keyMode, state.locked, load])
 
       /**
        * 体检一台主机，同时更新卡片上的状态点。
@@ -833,6 +1356,39 @@ window.__ModuleLoader__.load({
         await load()
       }
 
+      // —— FTP 站点：与主机分区完全独立的一套状态与动作 ——
+      //
+      // 站点的体检**不自动跑**：每次都要真连一次 FTP 服务器（含 TLS 握手），给一堆站点
+      // 自动体检既慢又会在服务器上留下登录记录。这里只提供手动「测试连接」。
+      const runSiteTest = async (alias) => {
+        setSiteTests((map) => ({ ...map, [alias]: { status: 'running' } }))
+        const result = await call('testSite', { alias }, tRef.current)
+        if (!result.ok) {
+          setSiteTests((map) => ({ ...map, [alias]: { status: 'fail', detail: result.error, notes: [] } }))
+          return
+        }
+        const value = result.value ?? {}
+        setSiteTests((map) => ({
+          ...map,
+          [alias]: {
+            status: value.ok === true ? 'ok' : 'fail',
+            detail: typeof value.detail === 'string' ? value.detail : '',
+            notes: Array.isArray(value.notes) ? value.notes : [],
+          },
+        }))
+      }
+
+      const removeSite = async (alias) => {
+        if (typeof window !== 'undefined' && typeof window.confirm === 'function'
+          && !window.confirm(t('siteConfirmRemove').replace('{alias}', alias))) return
+        const result = await call('removeSite', { alias }, t)
+        if (!result.ok) {
+          setState((s) => ({ ...s, error: result.error }))
+          return
+        }
+        await load()
+      }
+
       // 终端图标：设置导航项的图标由 shell 按 section id 绘制，插件无法覆盖
       // （settings.section 的注册选项只有 id / order / label），所以在页面标题旁补一个。
       const terminalIcon = h('svg', {
@@ -848,6 +1404,10 @@ window.__ModuleLoader__.load({
         const result = await call('openVault', undefined, t)
         setOpenState(result.ok ? { status: 'ok', detail: '' } : { status: 'fail', detail: result.error })
       }
+
+      if (state.locked) return h('div', { className: SCOPE, style: S.page },
+        h('style', null, CSS), h('h3', { style: S.h }, t('heading')),
+        h(VaultControls, { key: 'unlock', state, reload: load }))
 
       const metaText = `dsh-ssh-vault v${state.version}　·　${t('keyMode')}: ${state.keyMode}`
 
@@ -908,9 +1468,97 @@ window.__ModuleLoader__.load({
       }
       const isEditing = (host) => form !== null && form.mode === 'edit' && form.record !== null && form.record.alias === host.alias
 
+      const isSiteEditing = (site) => siteForm !== null && siteForm.mode === 'edit'
+        && siteForm.record !== null && siteForm.record.alias === site.alias
+
+      const siteFormHandlers = {
+        onDone: async () => {
+          setSiteForm(null)
+          await load()
+        },
+        onCancel: () => setSiteForm(null),
+      }
+
+      // 站点卡片的徽章：协议本身、以及两个「必须让人看见」的风险（明文 / 不校验证书）。
+      const siteBadges = (site) => {
+        const badges = [site.protocol === 'ftps'
+          ? `ftps:${site.ftpsMode || 'explicit'}`
+          : site.protocol]
+        if (site.protocol === 'ftp') badges.push(t('siteCleartextBadge'))
+        if (site.insecure) badges.push(t('siteInsecureBadge'))
+        if (site.authType === 'key') badges.push(t('keyBadge'))
+        else if (site.authType === 'agent') badges.push(t('agentBadge'))
+        else if (site.hasPassword) badges.push(t('passwordBadge'))
+        else badges.push(t('noPasswordBadge'))
+        return badges
+      }
+
+      /** FTP 站点分区。放在主机列表之后：主机是主要用途，站点是附加能力。 */
+      const sitesSection = h('div', { key: 'sites-section', style: S.section },
+        h('div', { style: S.sectionHead },
+          h('div', { style: { minWidth: 0 } },
+            h('h4', { style: S.sectionTitle }, t('sitesTitle')),
+            h('p', { style: S.sectionIntro }, t('sitesIntro'))),
+          h('button', {
+            'data-variant': 'primary',
+            style: { ...S.button, ...S.primary },
+            onClick: () => setSiteForm({ mode: 'new', record: null }),
+          }, t('addSite'))),
+        siteForm !== null && siteForm.mode === 'new'
+          ? h(SiteForm, { key: 'new-site-form', record: null, ...siteFormHandlers })
+          : null,
+        state.status === 'loading'
+          ? null
+          : state.sites.length === 0 && siteForm === null
+            ? h('div', { style: { color: C.textDim } }, t('sitesEmpty'))
+            : state.sites.map((site) => {
+              const test = siteTests[site.alias]
+              return h('div', { key: site.alias, style: S.hostBlock },
+                h('div', { style: S.card },
+                  h('div', { style: S.cardHead },
+                    // 站点没有自动体检，圆点只反映**本次会话里手动测过**的结论；
+                    // 未测过时用中性灰，而不是假装它可用。
+                    h('span', {
+                      style: { ...S.dot, ...HEALTH_DOT[test === undefined ? 'idle' : test.status] },
+                      title: test === undefined ? t('healthIdle')
+                        : (test.status === 'ok' ? t('siteTestOk') : t('siteTestFail')),
+                    }),
+                    h('span', { style: S.alias }, site.alias),
+                    ...siteBadges(site).map((badge, index) => h('span', { key: index, style: S.badge }, badge)),
+                    site.updatedAt
+                      ? h('span', { style: { ...S.badge, borderColor: 'transparent' } },
+                        `${t('siteUpdatedAt')} ${String(site.updatedAt).slice(0, 19).replace('T', ' ')}`)
+                      : null),
+                  h('div', { style: S.kv },
+                    h('span', null, `${site.host}:${site.port || '—'}`),
+                    h('span', null, site.username),
+                    ...(site.rootPath ? [h('span', null, t('siteRootBadge')), h('span', null, site.rootPath)] : []),
+                    ...(site.description ? [h('span', null, t('description')), h('span', null, site.description)] : []),
+                    ...(site.tags.length > 0 ? [h('span', null, t('tags')), h('span', null, site.tags.join(', '))] : [])),
+                  h('div', { style: S.row },
+                    h('button', { style: S.button, disabled: test && test.status === 'running', onClick: () => runSiteTest(site.alias) },
+                      test && test.status === 'running' ? t('testing') : t('test')),
+                    h('button', {
+                      style: S.button,
+                      onClick: () => setSiteForm(isSiteEditing(site) ? null : { mode: 'edit', record: site }),
+                    }, isSiteEditing(site) ? t('cancel') : t('edit')),
+                    h('button', { style: { ...S.button, ...S.danger }, onClick: () => removeSite(site.alias) }, t('remove'))),
+                  test && test.status !== 'running'
+                    ? h('div', null,
+                      h('div', { style: test.status === 'ok' ? S.okText : S.badText },
+                        test.status === 'ok' ? t('siteTestOk') : t('siteTestFail')),
+                      test.detail ? h('pre', { style: S.pre }, test.detail) : null,
+                      test.notes && test.notes.length > 0 ? h('pre', { style: S.pre }, test.notes.join('\n')) : null)
+                    : null),
+                isSiteEditing(site) ? h(SiteForm, { record: site, ...siteFormHandlers }) : null)
+            }))
+
       return h('div', { className: SCOPE, style: S.page },
         h('style', { key: 'scope-style' }, CSS),
         header,
+        state.hosts.length ? h('input', { type: 'search', style: S.input, value: query, placeholder: t('search'),
+          'aria-label': t('search'), onChange: (e) => setQuery(e.target.value) }) : null,
+        state.hosts.length && !filtered.length ? h('span', { style: S.hint }, t('noMatches')) : null,
         state.error.length > 0 ? h('div', { style: S.error }, state.error) : null,
         form !== null && form.mode === 'new'
           ? h(HostForm, { key: 'new-form', record: null, ...formHandlers })
@@ -919,7 +1567,7 @@ window.__ModuleLoader__.load({
           ? h('div', { style: { color: C.textDim } }, t('loading'))
           : state.hosts.length === 0 && form === null
             ? h('div', { style: { color: C.textDim } }, t('empty'))
-            : state.hosts.map((host) => {
+            : filtered.map((host) => {
               const test = tests[host.alias]
               return h('div', { key: host.alias, style: S.hostBlock },
                 h('div', { style: S.card },
@@ -939,6 +1587,7 @@ window.__ModuleLoader__.load({
                     h('span', null, host.username),
                     h('span', null, t('shellLabel')),
                     h('span', null, host.shell),
+                    ...(host.jump ? [h('span', null, t('jump')), h('span', null, host.jump)] : []),
                     ...(host.description ? [h('span', null, t('description')), h('span', null, host.description)] : []),
                     ...(host.tags.length > 0 ? [h('span', null, t('tags')), h('span', null, host.tags.join(', '))] : [])),
                   h('div', { style: S.row },
@@ -948,6 +1597,12 @@ window.__ModuleLoader__.load({
                       style: S.button,
                       onClick: () => setForm(isEditing(host) ? null : { mode: 'edit', record: host }),
                     }, isEditing(host) ? t('cancel') : t('edit')),
+                    state.terminal ? h('button', { style: S.button, onClick: async () => {
+                      if (!window.confirm(t('terminalPrompt') + '\n' + host.alias)) return
+                      const response = await call('terminal', { alias: host.alias, confirm: true }, t)
+                      if (!response.ok) setState((current) => ({ ...current, error: response.error }))
+                    } }, t('openTerminal')) : null,
+                    h('button', { style: S.button, onClick: () => setIdentity(identity === host.alias ? null : host.alias) }, t('identity')),
                     h('button', { style: { ...S.button, ...S.danger }, onClick: () => removeHost(host.alias) }, t('remove'))),
                   test && test.status !== 'running'
                     ? h('div', null,
@@ -955,16 +1610,19 @@ window.__ModuleLoader__.load({
                       test.detail ? h('pre', { style: S.pre }, test.detail) : null,
                       test.notes && test.notes.length > 0 ? h('pre', { style: S.pre }, test.notes.join('\n')) : null)
                     : null),
+                identity === host.alias ? h(IdentityPanel, { key: host.updatedAt, alias: host.alias }) : null,
                 isEditing(host) ? h(HostForm, { record: host, ...formHandlers }) : null)
             }),
         // 日志开关放在列表之后：它是排查手段，日常管理主机时不该抢占视线。
+        sitesSection,
+        state.status === 'ready' && !state.error ? h(VaultControls, { key: 'backup', state, reload: load }) : null,
         h(DiagnosticsCard, { key: 'diagnostics-card' }))
     }
 
     // —— SSH 工具的对话内终端视图 ——
     //
-    // 注册点是 `tool.call.toolview`：按**工具名**分发，所以我们只影响自己注册的四个工具，
-    // 不覆盖任何内置 UI（ssh_run / ssh_probe / ssh_transfer / ssh_tunnel 都不在已占用列表里）。
+    // 注册点是 `tool.call.toolview`：按**工具名**分发，所以我们只影响自己注册的五个工具，
+    // 不覆盖任何内置 UI（ssh_run / ssh_probe / ssh_transfer / ssh_tunnel / ftp 都不在已占用列表里）。
     // 内置 bash 工具在同一槽位用的是宿主的 TerminalBlock；纯 JS 客户端拿不到宿主包
     // （builtins 只有 ctx / React / host / styles / console），所以这里自绘一个可滚动终端。
 
@@ -1027,7 +1685,19 @@ window.__ModuleLoader__.load({
       }
       if (call.name === 'ssh_transfer') {
         const arrow = call.args.direction === 'upload' ? '→' : '←'
-        return `scp ${String(call.args.local ?? '')} ${arrow} ${String(call.args.remote ?? '')}`
+        return `${call.args.resume ? 'sftp' : 'scp'} ${String(call.args.local ?? '')} ${arrow} ${String(call.args.remote ?? '')}`
+      }
+      if (call.name === 'ftp') {
+        const action = String(call.args.action ?? 'list')
+        // 上传下载把方向也带上：同一个终端卡片里「传了什么到哪」比只看动作名有用得多。
+        if (action === 'upload' || action === 'download') {
+          const arrow = action === 'upload' ? '→' : '←'
+          const local = String(call.args.local ?? '')
+          const remote = String(call.args.path ?? call.args.to ?? '')
+          const batch = Array.isArray(call.args.files) ? ` (${call.args.files.length} files)` : ''
+          return `ftp ${action} ${local} ${arrow} ${remote}${batch}`.trim()
+        }
+        return `ftp ${action} ${String(call.args.path ?? '')}`.trim()
       }
       return call.name
     }
@@ -1094,12 +1764,41 @@ window.__ModuleLoader__.load({
      * @param props - toolview 运行时注入的阶段数据。
      * @returns 终端视图。
      */
+    const callProgress = (callId, version) => call('progress', { callId, version })
+
     function SshTerminalRow(props) {
       const t = useT()
       const call = sshCallOf(props?.block)
+      const callId = props?.callId ?? props?.block?.callId
+      const stream = call && !call.settled && ['ssh_run', 'ssh_probe', 'ssh_transfer', 'ftp'].includes(call.name || props.toolName) ? callId : null
+      const [preview, setPreview] = useState(null)
+      const output = useRef(null)
+      useEffect(() => {
+        if (!stream) return
+        let stopped = false
+        let timer
+        let version = 0
+        const poll = async () => {
+          const response = await callProgress(stream, version)
+          if (stopped || !response.ok) return
+          if (response.value?.text !== undefined) {
+            version = response.value.version
+            setPreview({ id: stream, text: response.value.text })
+          }
+          timer = setTimeout(poll, response.value?.active ? 350 : 1000)
+        }
+        poll()
+        return () => { stopped = true; clearTimeout(timer) }
+      }, [stream])
+      useEffect(() => {
+        if (stream && output.current) output.current.scrollTop = output.current.scrollHeight
+      }, [preview, stream])
       if (call === null) return null
       const running = !call.settled
-      const host = typeof call.args.host === 'string' ? call.args.host : ''
+      // `ftp` 工具的站点参数叫 `site`，SSH 工具叫 `host`：两者都是「这次调用针对哪台机器」。
+      const host = typeof call.args.host === 'string'
+        ? call.args.host
+        : (call.args.hosts?.join(', ') ?? call.args.tag ?? call.args.site ?? '')
       const headline = sshHeadlineOf(call)
       const label = host === '' ? headline : `${host} · ${headline}`
       const status = splitTerminalStatus(call.text)
@@ -1109,14 +1808,14 @@ window.__ModuleLoader__.load({
       const badge = status.signal !== undefined
         ? status.signal
         : status.exitCode !== undefined && status.exitCode !== 0 ? `exit ${status.exitCode}` : null
-      const body = status.body
+      const body = running && preview?.id === stream && stream ? preview.text : status.body
       return h('div', { style: T.card },
         h('div', { style: T.head },
           h('span', { style: failed ? T.dotError : running ? T.dotRunning : T.dot, 'aria-hidden': true }),
           h('span', { style: T.headText, title: label }, label),
           badge !== null ? h('span', { style: T.statusBadge }, badge) : null),
         body.length > 0
-          ? h('pre', { style: T.pre }, body)
+          ? h('pre', { style: T.pre, ref: output }, body)
           : h('div', { style: T.empty }, running ? t('running') : t('noOutput')))
     }
 
@@ -1276,7 +1975,7 @@ window.__ModuleLoader__.load({
         }, withLocale(SshVaultSettings)))
         // SSH 工具的对话内终端：按工具名分发，只占我们自己的三个名字。
         ctx.slots.inject('tool.call.toolview', function* () {
-          for (const key of ['ssh_run', 'ssh_probe', 'ssh_transfer', 'ssh_tunnel']) {
+          for (const key of ['ssh_run', 'ssh_probe', 'ssh_transfer', 'ssh_tunnel', 'ftp']) {
             yield ctx.slots.register({ name: 'tool.call.toolview', key, ...loc }, withLocale(SshTerminalRow))
           }
         })

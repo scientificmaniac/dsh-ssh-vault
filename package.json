@@ -1,8 +1,8 @@
 {
   "name": "dsh-ssh-vault",
-  "version": "2.4.0",
+  "version": "2.5.1",
   "type": "module",
-  "description": "Encrypted SSH host vault and model-facing SSH tools for the DeepSeek Harness — Windows only",
+  "description": "Encrypted SSH and FTP site vault with model-facing SSH / FTP / FTPS / SFTP tools for the DeepSeek Harness — Windows only",
   "os": [
     "win32"
   ],
@@ -21,6 +21,9 @@
     "deepseek-harness",
     "cordis-plugin",
     "ssh",
+    "ftp",
+    "sftp",
+    "ftps",
     "vault",
     "encryption"
   ],
@@ -28,11 +31,14 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node test/platform.mjs && node test/diagnose.mjs && node test/unit.mjs && node test/background.mjs && node test/tunnel-unit.mjs && node test/vault-api.mjs && node test/i18n.mjs && node test/diagnostics.mjs && node test/vm-control-compat.mjs && node test/host-apply.mjs && node test/client-smoke.mjs",
+    "test": "node test/platform.mjs && node test/diagnose.mjs && node test/unit.mjs && node test/ftp-unit.mjs && node test/ftp-e2e.mjs && node test/ftp-host.mjs && node test/background.mjs && node test/tunnel-unit.mjs && node test/vault-api.mjs && node test/i18n.mjs && node test/diagnostics.mjs && node test/vm-control-compat.mjs && node test/host-apply.mjs && node test/client-smoke.mjs && node test/client-render.mjs && node test/features.mjs",
+    "test:loopback": "node test/ssh-loopback.mjs",
     "test:live": "node test/live.mjs",
     "test:live:centos": "node test/live-centos.mjs",
     "test:live:tools": "node test/live-tools.mjs",
     "test:live:windows": "node test/live-windows.mjs",
+    "test:live:ftp": "node test/live-ftp.mjs",
+    "test:live:settings": "node test/live-settings-site.mjs",
     "test:self": "node test/selftest.mjs"
   },
   "exports": {

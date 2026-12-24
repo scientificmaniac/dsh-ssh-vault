@@ -26,3 +26,7 @@ ssh-vault/
 .DS_Store
 Thumbs.db
 *.log
+
+# 内部文档：只留本地，不入库、不进 npm 包、不随 Release 上传
+实测报告-2.5.0.md
+调研报告-功能缺口.md

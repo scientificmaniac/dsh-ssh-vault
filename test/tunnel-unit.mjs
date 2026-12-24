@@ -280,7 +280,7 @@ const knownHostsPath = 'C:\\vault\\known_hosts'
   const blockedText = blocked.join('\n')
   check('禁止本地转发时给出建议', blocked.length > 0, blockedText)
   check('no 的建议提到 Match User', /match user/i.test(blockedText), blockedText)
-  check('no 的建议提到 LocalForwarding', /localforwarding/i.test(blockedText), blockedText)
+  check('no 的建议提到 LocalForward', /LocalForward\b/i.test(blockedText), blockedText)
   check('no 的建议提到 PermitOpen', /permitopen/i.test(blockedText), blockedText)
   check('no 的建议点明不要全局改', /不要全局/.test(blockedText), blockedText)
   check('no 的建议带上具体账号', blockedText.includes('deploy'), blockedText)

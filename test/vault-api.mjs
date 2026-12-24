@@ -73,10 +73,12 @@ function fakeResponse() {
 }
 
 /** 一台内存保险库。 */
-function memoryVault(seed = {}) {
+function memoryVault(seed = {}, siteSeed = {}) {
   const hosts = { ...seed }
+  const sites = { ...siteSeed }
   return {
     hosts,
+    sites,
     keyMode: 'dpapi',
     async list() {
       return Object.values(hosts)
@@ -84,13 +86,29 @@ function memoryVault(seed = {}) {
     async get(alias) {
       return hosts[alias]
     },
-    async put(record) {
+    async put(record, { renameFrom } = {}) {
+      if (renameFrom) delete hosts[renameFrom]
       hosts[record.alias] = record
       return record
     },
     async remove(alias) {
       if (hosts[alias] === undefined) return false
       delete hosts[alias]
+      return true
+    },
+    async listSites() {
+      return Object.values(sites)
+    },
+    async getSite(alias) {
+      return sites[alias]
+    },
+    async putSite(record) {
+      sites[record.alias] = record
+      return record
+    },
+    async removeSite(alias) {
+      if (sites[alias] === undefined) return false
+      delete sites[alias]
       return true
     },
   }
@@ -475,6 +493,113 @@ await removeVaultDir()
   const allowed = await invoke(handler, `${API_PREFIX}/list`, {}, 'POST', {})
   check('未被拒绝的请求照常处理', allowed.status === 200 && allowed.envelope?.ok === true, JSON.stringify(allowed))
   check('每个请求都问过信任栅栏', rejections.length === 5, String(rejections.length))
+}
+
+// —— FTP 站点：CRUD、脱敏与协议相关的默认值 ——
+//
+// 这一段覆盖设置页真正会打的那几个动作。没有它，`saveSite` 里的端口回落、
+// ftps 专属字段的清理、`insecure` 只在 ftps 下生效这些规则全靠人眼盯着。
+{
+  const sampleSite = {
+    alias: 'web',
+    host: '192.0.2.55',
+    port: 2121,
+    username: 'deploy',
+    protocol: 'ftp',
+    auth: { type: 'password', password: 'site-secret' },
+    description: 'web upload',
+    tags: ['web'],
+    updatedAt: '2026-11-20T00:00:00.000Z',
+  }
+  const vault = memoryVault({}, { web: sampleSite })
+  const handler = createVaultApi({
+    vault,
+    vaultDir: VAULT_DIR,
+    probe: async () => ({ ok: true, detail: '', notes: [] }),
+    probeSite: async (alias) => ({ ok: true, detail: `probed ${alias}`, notes: [] }),
+  })
+
+  // list 带上 sites，且口令与真实地址不出现在响应里
+  const listed = await invoke(handler, `${API_PREFIX}/list`, {})
+  const siteView = listed.envelope?.value?.sites?.[0]
+  check('list 返回 sites', Array.isArray(listed.envelope?.value?.sites) && listed.envelope.value.sites.length === 1,
+    JSON.stringify(listed.envelope?.value?.sites))
+  check('站点地址已脱敏', siteView?.host === '192.0.*.*', siteView?.host)
+  check('站点账号已脱敏', siteView?.username === 'd****', siteView?.username)
+  check('list 不返回站点口令', !listed.raw.includes('site-secret'), listed.raw.slice(0, 200))
+  check('站点视图带协议字段', siteView?.protocol === 'ftp' && siteView?.hasPassword === true, JSON.stringify(siteView))
+
+  // revealSite 取回真实地址（编辑表单要用）
+  const revealed = await invoke(handler, `${API_PREFIX}/revealSite`, { alias: 'web' })
+  check('revealSite 返回真实地址', revealed.envelope?.value?.host === '192.0.2.55', JSON.stringify(revealed.envelope))
+  check('revealSite 仍不返回口令', !revealed.raw.includes('site-secret'), revealed.raw)
+
+  // 新增一个 sftp 站点：端口留空应按协议默认 22 落库
+  const created = await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'nas', host: '192.0.2.66', username: 'root', protocol: 'sftp', password: 'p',
+  })
+  check('saveSite 新建成功', created.envelope?.ok === true && created.envelope.value?.created === true,
+    JSON.stringify(created.envelope))
+  check('sftp 留空端口按 22', vault.sites.nas?.port === 22, String(vault.sites.nas?.port))
+
+  // 隐式 FTPS：端口应按 990 落库，且 ftpsMode 被记录
+  await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'secure', host: '192.0.2.77', username: 'u', protocol: 'ftps', ftpsMode: 'implicit', password: 'p',
+    insecure: true,
+  })
+  check('隐式 FTPS 留空端口按 990', vault.sites.secure?.port === 990, String(vault.sites.secure?.port))
+  check('隐式 FTPS 记录 ftpsMode', vault.sites.secure?.ftpsMode === 'implicit', String(vault.sites.secure?.ftpsMode))
+  check('insecure 只在 ftps 下生效', vault.sites.secure?.insecure === true)
+
+  // 从 ftps 改回 ftp：ftps 专属字段必须被清掉，否则记录里会留下互相矛盾的配置
+  await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'secure', host: '192.0.2.77', username: 'u', protocol: 'ftp', password: '',
+  })
+  check('改回 ftp 清掉 ftpsMode', vault.sites.secure?.ftpsMode === undefined, String(vault.sites.secure?.ftpsMode))
+  check('改回 ftp 清掉 insecure', vault.sites.secure?.insecure === undefined, String(vault.sites.secure?.insecure))
+  check('改回 ftp 沿用已存口令', vault.sites.secure?.auth?.password === 'p', String(vault.sites.secure?.auth?.password))
+
+  // 校验：非法协议 / 非法 FTPS 模式 / 端口越界
+  const badProtocol = await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'x', host: 'h', username: 'u', protocol: 'gopher', password: 'p',
+  })
+  check('拒绝未知协议', badProtocol.envelope?.ok === false, JSON.stringify(badProtocol.envelope))
+  const badMode = await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'x', host: 'h', username: 'u', protocol: 'ftps', ftpsMode: 'sometimes', password: 'p',
+  })
+  check('拒绝未知 FTPS 模式', badMode.envelope?.ok === false, JSON.stringify(badMode.envelope))
+  const badPort = await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'x', host: 'h', username: 'u', protocol: 'ftp', port: 99999, password: 'p',
+  })
+  check('拒绝越界端口', badPort.envelope?.ok === false, JSON.stringify(badPort.envelope))
+  const noPassword = await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'x', host: 'h', username: 'u', protocol: 'ftp',
+  })
+  check('新建站点缺口令被拒', noPassword.envelope?.ok === false, JSON.stringify(noPassword.envelope))
+
+  // 改名：记录跟着走，旧别名消失
+  await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'web2', renameFrom: 'web', host: '192.0.2.55', username: 'deploy', protocol: 'ftp', password: '',
+  })
+  check('站点改名成功', vault.sites.web2 !== undefined && vault.sites.web === undefined,
+    JSON.stringify(Object.keys(vault.sites)))
+
+  // testSite 走注入的 probeSite
+  const tested = await invoke(handler, `${API_PREFIX}/testSite`, { alias: 'nas' })
+  check('testSite 返回探测结果', tested.envelope?.value?.detail === 'probed nas', JSON.stringify(tested.envelope))
+  const testMissing = await invoke(handler, `${API_PREFIX}/testSite`, { alias: 'ghost' })
+  check('testSite 对不存在的站点报错', testMissing.envelope?.ok === false, JSON.stringify(testMissing.envelope))
+
+  // 没有 probeSite 时给明确错误，而不是静默失败
+  const noProbe = createVaultApi({ vault, vaultDir: VAULT_DIR, probe: async () => ({ ok: true }) })
+  const noProbeResult = await invoke(noProbe, `${API_PREFIX}/testSite`, { alias: 'nas' })
+  check('缺 probeSite 时报不可用', noProbeResult.envelope?.ok === false, JSON.stringify(noProbeResult.envelope))
+
+  // 删除
+  const removed = await invoke(handler, `${API_PREFIX}/removeSite`, { alias: 'nas' })
+  check('removeSite 成功', removed.envelope?.ok === true && vault.sites.nas === undefined, JSON.stringify(removed.envelope))
+  const removeMissing = await invoke(handler, `${API_PREFIX}/removeSite`, { alias: 'nas' })
+  check('removeSite 对不存在的站点报错', removeMissing.envelope?.ok === false, JSON.stringify(removeMissing.envelope))
 }
 
 console.log(`${passed} 项通过，${failures.length} 项失败`)

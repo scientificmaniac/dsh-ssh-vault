@@ -9,12 +9,12 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.4.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-2.5.1-informational.svg)](package.json)
 [![Tests](https://img.shields.io/badge/test-690%20cases-brightgreen.svg)](test)
 
 </div>
 
-SSH for DeepSeek Harness agents: host address, port, account, password and private key live in an encrypted vault, and the conversation only ever uses an alias. The model never sees a password, and a password never reaches a command line or a remote process list.
+Manage SSH connections in DeepSeek Harness by alias. Enter credentials in Settings to keep passwords out of chat and tool arguments. Private key files live separately on disk.
 
 ## Overview
 
@@ -22,11 +22,11 @@ SSH for DeepSeek Harness agents: host address, port, account, password and priva
 
 Three capabilities in one plugin:
 
-- **Model-facing tools** — `ssh_hosts`, `ssh_run`, `ssh_transfer`, `ssh_probe`, so the agent operates remote hosts by alias.
+- **Model-facing tools** — `ssh_hosts`, `ssh_run`, `ssh_transfer`, `ssh_probe` / `ssh_tunnel`, so the agent operates remote hosts by alias; `ftp_sites` and `ftp` manage and operate FTP / FTPS / SFTP sites.
 - **Settings UI** — add, edit and delete hosts in Settings → SSH Connections, and test reachability. A password entered there travels in an HTTP body, never through the session log.
 - **`/hosts` command** — probe hosts and run commands from the conversation without going through the model.
 
-Under the hood it drives the local OpenSSH client (`ssh` / `scp`). It does not implement the SSH protocol itself.
+Under the hood it drives the local OpenSSH client (`ssh` / `scp` / `sftp`) and the system `curl`. It does not implement the SSH or FTP protocols itself.
 
 ## Install
 
@@ -99,7 +99,9 @@ Do not paste passwords into the conversation. A password entered in Settings goe
 | `ssh_run` | Run a command on a host, return stdout and stderr | "check disk usage on kali" |
 | `ssh_transfer` | Upload or download a file (scp), optionally with sudo | "copy this file to /tmp on kali" |
 | `ssh_probe` | Reachability self-check that also records capability metadata | "is kali still reachable" |
-| `ssh_tunnel` | Maintain local port forwards (`ssh -L`) | "map kali's 8787 to local 18787" |
+| `ssh_tunnel` | Maintain local, reverse and dynamic forwards | "map kali's 8787 to local 18787" |
+| `ftp_sites` | Manage FTP / FTPS / SFTP sites (list / show / add / update / remove) | "add an anonymous FTP site for ftp.example.com" |
+| `ftp` | List, upload, download, delete, rename and chmod on a site | "upload dnf.log to that FTP's pub directory" |
 
 Conventions for `ssh_run`:
 
@@ -115,9 +117,52 @@ Conventions for `ssh_run`:
 
 `ssh_transfer` adds four things to scp: `sudo: true` moves root-only files (remote temporary staging plus cleanup); `normalize_eol: true` converts CRLF to LF before uploading, so a script written on Windows does not fail with `$'\r': command not found` (binaries are detected and skipped); `mode` / `owner` / `preserve_mode` set remote permissions and ownership; and recursive copies are **content-based by default** — `flatten` (default `true`) puts the source directory's contents into the target directory, merging when it already exists, so `src/` → `/root/app` lands in `/root/app/*` rather than `/root/app/src/*` and no `cp -f src/* . && rm -rf src` cleanup is needed. Pass `flatten: false` for raw scp nesting.
 
-`ssh_tunnel` reads the remote `sshd -T` forwarding policy **before** opening a tunnel: with `AllowTcpForwarding no` it hands back a paste-ready `Match User <user>` snippet that allows `LocalForwarding` (rather than globally enabling it) plus the `PermitOpen` explanation, instead of making you hit `administratively prohibited`. It manages the tunnel lifecycle (local port precheck, drop events, exponential-backoff reconnect, cleanup on unload) and returns the local addresses.
+### New features
 
-**Where to see the result:** calls to `ssh_run`, `ssh_probe`, `ssh_transfer` and `ssh_tunnel` render as a **terminal card** — a header with "host · command" and a state dot, above a scrollable monospace output area. The dot is blue while running, grey on success, red on failure (including a non-zero exit code).
+- Select one of `host`, `hosts` or `tag` in `ssh_run`. Foreground batches support 64 hosts with `concurrency` from 1 to 8 (default 4). Set `jump` to a saved alias for up to eight hops. Settings supports search and a preview of literal OpenSSH Host entries.
+- Start `ssh_tunnel` with `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]` for local, SOCKS and reverse forwarding. `persist: true` restores definitions on reload or unlock. Stop removes them. Check [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) for reverse listener exposure.
+- `ssh_transfer` supports `verify: true` for single-file SHA256 checks on POSIX and PowerShell. Use `resume: true` for single files without sudo, with exact paths and an unchanged source. Enable verification separately. For `ftp` downloads use `expected_sha256`. Both tools support `limit_kbps` and `retries` (0–3).
+- Settings can generate keys, deploy a public key to a POSIX host after confirmation and verify login. The original authentication remains active. `localTerminal: true` enables a separate Windows terminal. Close it manually even after vault lock.
+- Enable `audit: true` to read operation metadata via `ssh_hosts` action `audit`. New vaults support `keyProtection: "passphrase"` and a positive `idleLockMs`. Encrypted backups contain configuration records only. Save private keys and trusted fingerprints separately. Import skips tunnels.
+
+**Where to see the result:** calls to `ssh_run`, `ssh_probe`, `ssh_transfer`, `ssh_tunnel` and `ftp` render as a **terminal card** — a header with "host · command" and a state dot, above a scrollable monospace output area. The dot is blue while running, grey on success, red on failure (including a non-zero exit code).
+
+### FTP / FTPS / SFTP sites
+
+Sites live in the same encrypted vault as the SSH hosts but in a **separate table** (`vault.sites`), so the alias namespaces do not interfere: one machine's SFTP endpoint and its SSH record can share a name. Credentials (password, key passphrase, `credentialRef`) are encrypted exactly like host records, and the address and account are masked in tool output unless `reveal` is true.
+
+```text
+ftp_sites action=add    alias=web host=ftp.example.com protocol=ftps ftps_mode=explicit username=deploy password=…
+ftp_sites action=add    alias=share host=192.0.2.20 protocol=ftp username=anonymous
+ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root privateKeyPath=C:\keys\id_rsa rootPath=/volume1/web
+```
+
+| Protocol | Transport | Default port | Notes |
+| --- | --- | --- | --- |
+| `ftp` | system `curl` | 21 | Cleartext; neither the password nor the contents are encrypted, and saving such a site says so |
+| `ftps` + `explicit` | system `curl` | 21 | Connects in cleartext on 21 and upgrades with `AUTH TLS`; the common case |
+| `ftps` + `implicit` | system `curl` | 990 | TLS from the first byte |
+| `sftp` | OpenSSH `sftp` | 22 | Reuses the vault `known_hosts` and the askpass helper; key authentication works |
+
+`ftp` groups its actions into three kinds:
+
+- **Inspect**: `list` (directory contents), `stat` (size and timestamp — `SIZE`/`MDTM` over FTP, nothing downloaded).
+- **Move**: `upload` / `download`. Besides a single `local` + `path`, a `files` array transfers up to 64 items in one call, each succeeding or failing on its own and reported line by line. Relative local paths resolve against the session working directory; relative remote paths resolve against the site's `rootPath`.
+- **Change**: `delete` / `mkdir` / `rmdir` / `rename` (`path` → `to`) / `chmod` (only some FTP servers implement `SITE CHMOD`).
+
+Design choices worth knowing:
+
+- **The password never enters argv.** Every FTP and FTPS call is `curl -K -`: the account, password, URL, local path and `--quote` commands all arrive on stdin as a config file, so the command line holds nothing but `-K -`. That is materially different from `curl --user user:pass`, which leaves the password in the process table for any other local user to read. The SFTP side keeps the SSH askpass scheme, and its batch script contains no credentials at all.
+- **Flag-style options occupy their own line in a curl config file.** Writing `silent = true` yields `had unsupported trailing garbage` and the whole config fails to parse; `silent`, `show-error`, `noproxy`, `ssl-reqd`, `insecure`, `ftp-create-dirs`, `head` and `list-only` must each stand alone.
+- **A directory listing URL ends with `/`.** Without it curl first treats the target as a file and tries `SIZE`, so the error has nothing to do with the real cause. `stat` is the opposite case: it must **not** carry the slash, or curl tries to `CWD` into a file.
+- **`recursive` only applies to `sftp` sites.** The FTP protocol has no recursive transfer, so other protocols refuse up front with an explanation instead of appearing to copy a directory while transferring nothing.
+- **In a batch upload, `to` is the target directory** and each file keeps its local basename; a batch download creates each local parent directory first.
+- `create_dirs` supports FTP, FTPS and SFTP uploads.
+- **Failure classification points at the repair.** TLS handshake, rejected login, missing path, blocked passive port range and insufficient permission each have their own message. curl's numeric codes (`60` certificate verification, `67` login, `78` remote file missing, `9` cannot enter directory) are matched before any text, because Schannel's wording follows the system language and a text-only match would miss them.
+
+The management actions of `ftp` (`list` / `stat` / `delete` / `mkdir` / `rmdir` / `rename` / `chmod`) share one execution path with the transfers: resolve the site, resolve the password (`credentialRef` first), dispatch by protocol, classify the failure. **The SFTP batch arrives on stdin** (`-b -`), so no temporary script is left on disk; a trailing `bye` is always appended, because otherwise `sftp` exits at EOF with status 0 and any failure would be swallowed.
+
+Housekeeping in `ftp_sites`: for `ftps` with a self-signed certificate, point `caCert` at the PEM or set `insecure: true` explicitly (which warns about the risk again); `rootPath` keeps "the `/pub` the user means" inside the server's chroot; `credentialRef` can pull the password from the DSH credential store so it never reaches the session log.
 
 ### Settings UI
 
@@ -127,7 +172,24 @@ Settings → SSH Connections provides:
 - Add / edit / delete connections (the alias is editable, credentials move with it)
 - A "Test connection" button per card, whose result also drives the dot
 - "Open in file manager" for the vault directory
-- Password and private-key authentication; a key can be uploaded whole and is written into the vault with its permissions tightened
+- Password and private-key authentication; a key can be uploaded whole and is written into the vault with its permissions tightened / SSH Agent
+- An **FTP sites section** below the host list, kept separate from it: the site list, add / edit / delete, and "Test connection"
+
+The site form shows fields per protocol rather than dumping all of them together:
+
+| Selection | Fields that appear |
+| --- | --- |
+| Protocol `ftp` | alias, address, port, account, password, remote root, note, tags |
+| Protocol `ftps` | the above plus FTPS mode (explicit / implicit), CA certificate path, skip certificate verification |
+| Protocol `sftp` | the above plus key authentication (the key can be uploaded whole) and its passphrase / SSH Agent |
+
+Leave the port blank and the protocol default applies (ftp 21, explicit FTPS 21, implicit FTPS 990, sftp 22). Switching protocol clears the port so it is recomputed — otherwise a site moved from `ftp:21` to implicit FTPS would stay on 21, where the handshake must fail while the error only says "TLS failed".
+
+**Site cards are not health-checked automatically.** Host cards each probe once as they appear; a site is contacted **only when you press "Test connection"**. Every check performs a real handshake (with TLS for FTPS), so auto-checking a list of sites is both slow and leaves a trail of login records on the server. The site dot therefore reflects only what was tested during this session, and stays neutral grey when nothing has been tested instead of pretending the site is reachable.
+
+**"Test connection" means "the directory can be listed".** A bare handshake would miss the most common field failures — a misconfigured chroot, a wrong `rootPath`, a blocked passive port range — while a listing also proves the data channel actually works.
+
+When editing, the form first fetches the real address and root through `revealSite` (the list only holds masked values), so saving cannot write `192.168.*.*` back into the vault. Credentials, `rootPath` and similar fields follow "blank means keep the current value"; only an explicit clear removes them, because no save that skips the full form should quietly change what a relative path means.
 
 ### Language
 
@@ -236,24 +298,26 @@ Host-side services are reached through `ctx.inject` as optional dependencies; a 
 
 | Tool | Key parameters |
 | --- | --- |
-| `ssh_hosts` | `action` required (list / show / add / update / remove); `reveal` controls whether address and account are masked |
-| `ssh_run` | `host`, `command` required; optional `sudo`, `timeoutMs`, `workdir`, `run_in_background`, `wait_for`, `bindAddress` |
-| `ssh_transfer` | `host`, `direction`, `local`, `remote` required; optional `recursive` and `flatten` (default `true`) |
+| `ssh_hosts` | `action` required (list / show / add / update / remove / known / scan / trust / forget / audit); `reveal` controls whether address and account are masked |
+| `ssh_run` | `host` / `hosts` / `tag` + `command` / `wait_for`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
+| `ssh_transfer` | `host`, `direction`, `local`, `remote` required; optional `recursive` and `flatten` (default `true`) , `verify`, `resume`, `limit_kbps`, `retries` |
 | `ssh_probe` | `host` required; optional `timeoutMs`, `bindAddress` |
+| `ssh_tunnel` | `action`, `host`, `forwards`, `persist` |
+| `ftp_sites` / `ftp` | FTP / FTPS / SFTP |
 
-The three terminal-style tools also register `presentCall` / `presentResult` hooks, but **the current DSH version has no consumer for them**; presentation is handled by the slots below.
+Foreground cards poll the latest 16,384 characters. The model receives the completed result.
 
 ### Client slots (`ctx.slots.register`)
 
 | Slot | Key | Effect |
 | --- | --- | --- |
 | `settings.section` | `id: ssh-vault`, `order: 20`, `label` | The "SSH Connections" page in the settings panel |
-| `tool.call.toolview` | `ssh_run`, `ssh_probe`, `ssh_transfer` | Renders those tool calls as terminal cards |
+| `tool.call.toolview` | `ssh_run`, `ssh_probe`, `ssh_transfer` / `ssh_tunnel` / `ftp` | Renders those tool calls as terminal cards |
 | `conversation.chat.commandview` | `hosts` | Renders `/hosts` output as two terminal cards |
 
-The `tool.call.toolview` key space is open; none of these three names were taken, so no built-in UI is shadowed.
 
-All three registrations also carry `locale: 'ssh-vault'` — the namespace registered with the host's locale service — which is what makes the rendered cards re-render and re-read their copy when the language changes.
+
+Card registrations also carry `locale: 'ssh-vault'` — the namespace registered with the host's locale service — which is what makes the rendered cards re-render and re-read their copy when the language changes.
 
 ### Human command (`ctx.commands.register`)
 
@@ -269,7 +333,8 @@ Mounted at `/ssh-vault` (`kind: 'prefix'`, **no trailing slash**). `POST` only, 
 
 | Path | Effect |
 | --- | --- |
-| `/ssh-vault/list` | Host list (address and account masked, no passwords) |
+| `/ssh-vault/list` | Host and site list (address and account masked, no passwords) |
+| `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `backup`, `restore`, `importConfig` |
 | `/ssh-vault/save` | Create / update / rename |
 | `/ssh-vault/remove` | Delete |
 | `/ssh-vault/test` | Reachability probe |
@@ -360,8 +425,8 @@ The `DSH_VM_CONTROL_DIR` environment variable is equivalent to `vmControl.dir` (
 
 1. The Loader reads `cordis.patch.yml` and inserts the entry with `id: ssh-vault`
 2. The host `import`s `index.js` and calls `apply(ctx, config)`
-3. `apply` opens the vault, registers the four tools, and — where the services exist — the web routes, the `/hosts` command and the background health timer. It also subscribes to the host settings document so it can read the interface language and follow later switches
-4. The Client half is injected into the page per the `dsh.client` declaration, and its `apply` registers the three slots and its `ssh-vault` dictionary with the locale service
+3. `apply` opens the vault, registers the seven tools, and — where the services exist — the web routes, the `/hosts` command and the background health timer. It also subscribes to the host settings document so it can read the interface language and follow later switches
+4. The Client half is injected into the page per the `dsh.client` declaration, and its `apply` registers the slots and its `ssh-vault` dictionary with the locale service
 
 ### Unload and resource reclamation
 
@@ -394,7 +459,7 @@ The two halves behave differently, and this is easy to get wrong:
 
 - **Windows only.** The data key is protected by Windows DPAPI and the `SSH_ASKPASS` helper is a Windows `.cmd`; the repository therefore declares `os: ["win32"]`. There is no Linux/macOS mode: running the code there would have to fall back to a plaintext `key.json`, so the plugin refuses to load instead. SSH still targets Linux/Unix hosts *remotely* — the restriction is on the machine running DSH.
 - **`dpapi` is the default key protection; `passphrase` is available** (a master passphrase, with the key derived through scrypt). `file` stores the key as plaintext and must be chosen explicitly; it is not a fallback.
-- **The Settings UI supports only password and private-key authentication.** The `agent` auth type can be set through `ssh_hosts add`, but the form cannot enter or edit it
+- Settings supports password, key and SSH Agent authentication.
 - **Remote shells supported: bash / sh / cmd / powershell, and one host may declare several.** The Settings form's "Remote shell" field takes a comma-separated list such as `powershell,cmd`: the same Windows host can run structured PowerShell commands and the older tools that only cmd understands. Each call selects one with its `shell` parameter (`ssh_run`, `ssh_probe`, `ssh_transfer` and `ssh_tunnel` all honour it), defaulting to the first; an explicitly requested shell that was not declared is rejected rather than silently swapped. The three sudo forms apply to POSIX shells only; on cmd / powershell targets `sudo: true` fails loudly instead of silently degrading
 - **The sudo form follows the target's actual state; it is not a style choice.** `wrap` needs `sudo -n` to work already (root or NOPASSWD); with a password it goes through `script`, which needs that account's sudo password in the vault (`sudoPassword`, falling back to the login password). The automatic choice made by `sudo: true` consults the most recent `ssh_probe` result
 - **The command line on a cmd target cannot contain non-ASCII characters.** cmd parses the command line ssh hands it using the **system code page**, and `chcp 65001` only affects output produced afterwards, so CJK text in the command itself is already folded to `?` before it runs. Use a PowerShell target for CJK, or encode the payload as ASCII (PowerShell's `-EncodedCommand`). On PowerShell targets the plugin pins the output encoding to UTF-8, so CJK round-trips correctly
@@ -426,7 +491,19 @@ lockout policy. `ssh_run` warns before commands that change account state.
 
 ### Host keys
 
-`StrictHostKeyChecking=accept-new` is used: **the first connection is trusted automatically**, and any later fingerprint change is refused. There is no separate fingerprint-verification flow, so judging whether a first-time target is trustworthy is up to the operator.
+The default `accept-new` trusts first contact. Set `hostKeyPolicy: "strict"` before connecting and verify the SHA256 fingerprint independently before confirming trust. Scanning requires direct access.
+
+### FTP / FTPS / SFTP
+
+- **It depends on the system `curl`.** Every FTP and FTPS call is a `curl -K -`. Since Windows 10 curl ships with the OS, so no install is normally needed; on a trimmed-down system where curl is missing, FTP/FTPS report that the executable cannot be found — switch the site to `sftp`, which uses the OpenSSH client. The plugin neither declares this dependency nor downloads curl.
+- **FTP has no recursive transfer.** The protocol only knows single-file `RETR`/`STOR`, so `recursive` takes effect on `sftp` sites alone; other protocols refuse up front rather than appearing to finish. Archive the directory locally first if you need it whole.
+- `create_dirs` supports FTP, FTPS and SFTP uploads.
+- **Absolute paths are pinned with a `CWD /` command.** curl treats `/a/b` in an FTP URL as **relative to the login directory**, while users and models mean `/pub` from the server root. Every call therefore sends `--quote "CWD /"` first, so absolute paths in both the URL and the `DELE`/`MKD` commands mean what they look like. Without it, absolute paths fail with 550 (`curl: (9) Server denied you to change to the given directory`).
+- **FTPS needs the server to permit TLS session reuse being off.** vsftpd defaults to `require_ssl_reuse=YES`, while curl's Schannel backend on Windows does not reuse TLS sessions, so the data connection is rejected with `522 SSL connection failed; session reuse required`. That is a server-side setting: put `require_ssl_reuse=NO` in `vsftpd.conf`. The same server usually needs no change for OpenSSL-backed curl on Linux.
+- **`chmod` depends on the server.** It goes out as `SITE CHMOD`; plenty of servers (IIS FTP on Windows, some NAS firmware) reject it with `500`/`502`. That is a server capability limit, not a path problem.
+- **The listing format is the server's choice.** `list` asks for the long form (`LIST`) by default, so the column count and timestamp format vary; `list_long: false` falls back to a bare name list.
+- **There is no per-site concurrency lock.** Several calls on the same site connect concurrently (unlike SSH hosts, which queue per alias): FTP servers generally accept multiple connections, but a small server with a tight passive port range can reject concurrent large transfers. A batch transfer itself is serial.
+- **Cleartext FTP has a different trust boundary from SSH.** Over `ftp://` both the password and the contents cross the network unencrypted, and `ftp_sites` says so when saving such a site. Certificate verification is on by default for `ftps`; only `insecure: true` disables it, and that also triggers an extra warning.
 
 ### Output and timeouts
 
@@ -434,7 +511,7 @@ lockout policy. `ssh_run` warns before commands that change account state.
 - When a command times out or is cancelled, the result starts with an **INCOMPLETE OUTPUT** notice: the partial output is kept but explicitly marked, and the remote process may still be running
 - Each command inside `/hosts` echoes at most 40 lines
 - Commands inside `/hosts` have a fixed 120s timeout that is not configurable
-- Foreground tool calls have **no streaming output**: the result appears in one piece when the command ends. To watch a long job, use `run_in_background`, whose output lands in a job card
+- Foreground cards poll the latest 16,384 characters. The model receives the completed result.
 
 ### Interface
 
