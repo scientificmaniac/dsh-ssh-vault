@@ -221,6 +221,7 @@ const nested = (tree, name) => {
 }
 check('主机卡片显示跳板和搜索', textsOf(loaded).includes('gateway') && findAll(loaded, (item) => item.props.type === 'search').length === 1)
 check('启用本地终端时显示按钮', !!findButton(loaded, '打开交互终端'))
+check('启用本地终端时允许在控制台输入验证码', !!findButton(loaded, '手动验证（OTP）'))
 const edit = nested(loaded, 'HostForm')
 check('SSH Agent 单选框可回显', findAll(edit, (item) => item.props.type === 'radio' && item.props.checked).length === 1 && textsOf(edit).includes('SSH Agent'))
 check('agent 表单不包含密码输入框', findAll(edit, (item) => item.props.type === 'password').length === 0)
@@ -228,7 +229,11 @@ check('严格检查和压缩正确回显', findAll(edit, (item) => item.props.ty
 const panel = nested(loaded, 'IdentityPanel')
 check('指纹与密钥面板', !!findButton(panel, '读取远端指纹') && !!findButton(panel, '生成密钥对'))
 const controls = nested(loaded, 'VaultControls')
+check('设置页提供 SSH 配置导出', !!findButton(controls, '导出 SSH 配置'))
+check('设置页提供审计开关', textsOf(nested(loaded, 'AuditPanel')).includes('记录操作摘要'))
 check('加密备份与锁定控件', !!findButton(controls, '下载加密备份') && !!findButton(controls, '锁定保险库'))
+check('默认不勾选私钥导出', findAll(controls, (item) => item.props.type === 'checkbox' && item.props.checked === false).length === 1)
+check('修改主口令要求现有口令和两次输入', !!findButton(controls, '修改主口令') && findAll(controls, (item) => item.props.type === 'password').length === 4)
 stateQueue = [ready, null, 'unmatched']
 check('不匹配的主机被过滤', !textsOf(Settings({})).includes('db'))
 stateQueue = [{ ...ready, locked: true }]

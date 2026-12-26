@@ -9,7 +9,9 @@ on:
 jobs:
   test:
     name: Host-free regression
-    runs-on: ubuntu-latest
+    # 插件只支持 Windows：回归覆盖 DPAPI、cmd/PowerShell 和 OpenSSH askpass，
+    # 在 Linux 上会按设计直接拒绝运行。免主机回归改为在 Windows runner 上跑完整套件。
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 

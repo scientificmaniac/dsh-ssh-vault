@@ -8,6 +8,28 @@ All notable changes to this project are documented here. The format follows
 
 
 
+## [2.6.0] - 2026-12-26
+
+### Added
+
+- **Vault protection and lifecycle**: cross-process vault locking; master-password changes re-encrypt the data key; optional full encrypted backups carry hosts, sites, encrypted keys, trust and paused tunnel definitions. Migrated tunnels start paused.
+- **Connection and terminal interoperability**: OpenSSH user certificate paths, manual terminal challenges, settings metadata in opt-in audit logs, `curlExecutable` for FTP / FTPS, and actionable TLS session reuse guidance.
+- **Batch probes and verified resume**: `ssh_probe` accepts an alias list or tag selector. Resumed SSH copies verify SHA-256 by default with an explicit `verify: false` opt-out.
+- **Reliable transfers and multi-host operations**: batch SSH transfers, prefix validation before resuming a partial file, download rate and ETA reporting, and PowerShell SHA-256 verification on Windows `cmd` targets.
+- **Persistent tunnel identity**: tunnels keep the same ID after resume and reload. Operation audit can be enabled or disabled in Settings, filtered and exported as JSONL, and includes tunnel lifecycle events.
+- **Key lifecycle and portable configuration**: newly generated keys remain manageable across restarts, with POSIX rotation and revocation plus sanitized OpenSSH connection export. The README documents plaintext upload boundaries, the audit and key-management scope, and querying the active tunnel ID after resume.
+
+### Fixed
+
+- **CI regression on clean checkouts**: the host-free suite now runs on `windows-latest`, matching the Windows-only plugin, instead of failing on unsupported DPAPI / cmd paths on Ubuntu.
+- **Self-contained VM-control compatibility tests**: discovery is tested with a generated 1.x contract fixture instead of an untracked sibling checkout, and path expectations are native to the runner. This fixes the `vm-control-compat` crash that had affected CI since 2.4.0 and 2.5.1.
+
+### Verification
+
+- `npm run test:live:matrix` exercises authorized, pre-trusted `centos` and `win10` test VMs with a temporary vault and randomized files.
+- On 2026-12-26, the local Windows 10 x64 regression passed 932 checks in 16 groups with 0 failures. All 8 `npm run test:loopback` scenario groups passed (`ssh2` was installed only in a separate temporary directory, adding no project dependency). The real Windows 10 x64 plus CentOS 7 VM matrix passed 20/20.
+- The Windows 10 host used Windows PowerShell 5.1 and Win32-OpenSSH 7.7. Deployment after restart, preserved access after a failed replacement, rotation and revocation used an isolated vault and simulated authorization records without modifying a real server's `authorized_keys`.
+- Real OTP, enterprise CA, FTPS session reuse and click-by-click DSH desktop interaction were not exercised. Uploads have no continuous remote percentage or ETA; `cmd` targets have no native hash backend, native Chinese output depends on their OEM code page, and SFTP-only targets cannot run remote verification.
 ## [2.5.1] - 2026-12-24
 
 This release adds the SSH workflow capabilities below on top of the FTP / FTPS / SFTP site support from 2.5.0. Both feature sets are documented in full in this section and the 2.5.0 entry below.

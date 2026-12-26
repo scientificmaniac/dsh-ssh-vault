@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { withVaultLock } from '../lib/vault-lock.js'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test } from 'node:test'
 import { apply } from '../index.js'
 import { Vault } from '../lib/vault.js'
-import { buildSshArgs, buildScpArgs, ensureAskpass, runProcess } from '../lib/ssh.js'
-import { buildSftpBatchLines } from '../lib/ftp.js'
+import { remoteFileCommand, askpassEnvironment, buildSshArgs, buildScpArgs, ensureAskpass, runProcess } from '../lib/ssh.js'
+import { buildSftpBatchLines, buildSftpInvocation, classifyFtpCategory, buildCurlInvocation } from '../lib/ftp.js'
 import { buildTunnelArgs, checkForwards, parseSshdForwarding } from '../lib/tunnel.js'
-import { createIdentityManager, deployScript, generateKey } from '../lib/identity.js'
+import { createIdentityManager, deployScript, generateKey, revokeScript } from '../lib/identity.js'
 import { hardenFilePermissions, resetFilePermissions } from '../lib/vault-api.js'
 import { Audit, LiveOutput, runBatch } from '../lib/operations.js'
-import { copyWithRetry, validateTransfer } from '../lib/transfer.js'
+import { progressLine, batchDestinations, copyWithRetry, validateTransfer } from '../lib/transfer.js'
 import { openTerminal, terminalArgs } from '../lib/terminal.js'
 
 const record = { alias: 'db', host: 'example.invalid', port: 2200, username: 'nobody', shell: 'bash', auth: { type: 'agent' } }
@@ -242,4 +244,266 @@ test('OpenSSH config preview and import skip executable directives and detect co
   assert.equal(hosts[0].hostKeyPolicy, 'strict')
   assert.equal(hosts[0].jump, 'gw')
   assert.equal(hosts[0].authType, 'agent')
+})
+
+function subprocess(dir, code) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e',
+      `import { Vault } from './lib/vault.js'
+       import { withVaultLock } from './lib/vault-lock.js'
+       const dir = process.argv[1]
+       const db = new Vault({dir, keyProtection:'file'})
+       ${code}`, dir], { windowsHide: true })
+    let stderr = ''
+    child.stderr.on('data', (b) => { stderr += b })
+    child.on('error', reject)
+    child.on('close', (exit) => exit === 0 ? resolve() : reject(new Error(stderr || 'worker failed')))
+  })
+}
+
+test('concurrent processes read fresh data, respect live locks and recover an abandoned lock', async (t) => {
+  const dir = await scratch(t)
+  const observer = new Vault({ dir, keyProtection: 'file' })
+  await Promise.all(['a', 'b', 'c'].map((prefix) => subprocess(dir, `
+    for (let i = 0; i < 12; i++) {
+      await db.put({alias:'${prefix}' + i})
+      await db.putSite({alias:'${prefix}' + i})
+    }`)))
+  assert.equal((await observer.list()).length, 36)
+  assert.equal((await observer.listSites()).length, 36)
+  await subprocess(dir, "await db.patch('b1', {description:'fresh'})")
+  assert.equal((await observer.get('b1')).description, 'fresh')
+  await withVaultLock(dir, () => assert.rejects(withVaultLock(dir, () => assert.fail(), 60), /Vault busy/))
+  await subprocess(dir, "await withVaultLock(dir, () => process.exit(0))")
+  await observer.putSite({ alias: 'renamed' }, { renameFrom: 'b1' })
+  assert.ok(await observer.getSite('renamed'))
+  assert.equal(await observer.getSite('b1'), undefined)
+  assert.deepEqual((await readdir(dir)).filter((f) => f.includes('lock')), [])
+})
+
+test('changing the master password keeps data, invalidates other instances and rejects incorrect passwords', async (t) => {
+  const dir = await scratch(t)
+  const original = 'master password'
+  const open = (masterPassword) => new Vault({ dir, keyProtection: 'passphrase', masterPassword })
+  const a = open(original), b = open(original)
+  await a.put(record)
+  await b.list()
+  await assert.rejects(a.changePassword('wrong', 'replacement password'))
+  await assert.rejects(a.changePassword(original, 'tiny'))
+  await a.changePassword(original, 'replacement password')
+  await assert.rejects(b.list())
+  assert.ok(b.locked)
+  await assert.rejects(b.unlock(original))
+  await b.unlock('replacement password')
+  await b.changePassword('replacement password', 'second replacement')
+  assert.equal((await open('second replacement').get('db')).host, record.host)
+  assert.doesNotMatch(await readFile(join(dir, 'key.json'), 'utf8'), /replacement/)
+})
+
+test('full backup carries encrypted keys, trust and paused tunnels. Collisions and tampering change nothing', async (t) => {
+  const dir = await scratch(t)
+  const dest = await scratch(t)
+  const source = new Vault({ dir, keyProtection: 'file' })
+  const target = new Vault({ dir: dest, keyProtection: 'file' })
+  const key = await generateKey(dir, 'ed25519', 'example password', await ensureAskpass(dir), hardenFilePermissions)
+  const name = key.privateKeyPath.split(/[\\/]/).pop()
+  const restored = join(dest, 'keys', name)
+  try {
+    const password = 'portable backup'
+    const auth = { type: 'key', privateKeyPath: key.privateKeyPath }
+    await source.put({ ...record, auth })
+    await source.putSite({ ...record, protocol: 'sftp', auth })
+    await source.saveTunnel({ alias: 'db', forwards: ['D:10000'] }, 'example')
+    await writeFile(source.knownHostsPath, 'example.invalid ' + key.publicKey + '\n')
+    const basic = await source.backup(password)
+    const full = await source.backup(password, { includeSecrets: true })
+    assert.equal(full.format, 'dsh-ssh-vault:backup:v2')
+    assert.doesNotMatch(JSON.stringify(full), /PRIVATE KEY|example\.invalid|ssh-ed25519|generated-/)
+    const basicDir = await scratch(t)
+    const basicTarget = new Vault({ dir: basicDir, keyProtection: 'file' })
+    await basicTarget.restore(basic, password)
+    assert.deepEqual(await basicTarget.listTunnels({ paused: true }), [])
+    assert.deepEqual((await readdir(basicDir)).sort(), ['key.json', 'vault.json'])
+    await assert.rejects(basicTarget.restore(full, password), /Alias conflict/)
+    await assert.rejects(target.restore(full, 'wrong'))
+    await assert.rejects(target.restore({ ...full, format: basic.format }, password))
+    await mkdir(join(dest, 'keys'))
+    await writeFile(restored, 'existing')
+    await assert.rejects(target.restore(full, password), /conflict/)
+    assert.equal(await readFile(restored, 'utf8'), 'existing')
+    await rm(restored)
+    await writeFile(target.knownHostsPath, 'existing trust')
+    await assert.rejects(target.restore(full, password), /Conflicting/)
+    assert.equal(await readFile(target.knownHostsPath, 'utf8'), 'existing trust')
+    await rm(target.knownHostsPath)
+    assert.equal((await target.list()).length, 0)
+    // Fail the final encrypted write, after installing both key files and trust.
+    const blocker = join(dest, `vault.json.${process.pid}.tmp`)
+    await mkdir(blocker)
+    await assert.rejects(target.restore(full, password))
+    assert.deepEqual(await readdir(join(dest, 'keys')), [])
+    await assert.rejects(readFile(target.knownHostsPath), { code: 'ENOENT' })
+    await rm(blocker, { recursive: true })
+    await target.restore(full, password)
+    assert.equal((await target.get('db')).auth.privateKeyPath, restored)
+    assert.equal((await target.getSite('db')).auth.privateKeyPath, restored)
+    assert.deepEqual(await readFile(restored), await readFile(key.privateKeyPath))
+    assert.deepEqual(await readFile(target.knownHostsPath), await readFile(source.knownHostsPath))
+    assert.deepEqual(await target.listTunnels(), [])
+    assert.equal((await target.listTunnels({ paused: true }))[0].forwards[0], 'D:10000')
+    const env = { ...process.env, ...askpassEnvironment(await ensureAskpass(dest), 'example password') }
+    const checked = await runProcess('ssh-keygen', ['-y', '-f', restored], { env, timeoutMs: 15000 })
+    assert.equal(checked.exitCode, 0, checked.stderr)
+    assert.equal(checked.stdout.split(' ')[1], key.publicKey.split(' ')[1])
+  } finally {
+    await resetFilePermissions(key.privateKeyPath)
+    await resetFilePermissions(restored)
+  }
+})
+
+test('settings require explicit full backup approval and audit only the action', async (t) => {
+  const dir = await scratch(t)
+  const { post, tool } = harness(t, dir, { keyProtection: 'passphrase', audit: true })
+  await post('list')
+  const password = 'temporary password'
+  await post('unlock', { password })
+  assert.equal((await post('backup', { password, includeSecrets: true })).ok, false)
+  assert.equal((await post('backup', { password, includeSecrets: true, confirm: true })).value.format, 'dsh-ssh-vault:backup:v2')
+  const nextPassword = 'new temporary password'
+  assert.equal((await post('changePassword', { password, nextPassword })).ok, true)
+  await post('lock')
+  assert.equal((await post('unlock', { password: nextPassword })).ok, true)
+  const audit = await tool('ssh_hosts', { action: 'audit' })
+  assert.match(audit, /backup:full/)
+  assert.match(audit, /changePassword/)
+  assert.doesNotMatch(audit, /temporary password|backup:v2/)
+})
+
+test('certificate paths survive both settings forms and reach OpenSSH without path expansion', async (t) => {
+  const { post, tool } = harness(t, await scratch(t))
+  const cert = 'C:\\My Keys\\test-cert.pub'
+  const payload = { ...record, authType: 'key', privateKeyPath: 'C:\\My Keys\\test', certificatePath: cert }
+  assert.ok((await post('save', payload)).ok)
+  assert.ok((await post('saveSite', { ...payload, protocol: 'sftp' })).ok)
+  const state = (await post('list')).value
+  for (const row of [state.hosts[0], state.sites[0]]) assert.equal(row.certificatePath, cert)
+  const host = { ...record, auth: { type: 'key', privateKeyPath: payload.privateKeyPath, certificatePath: cert } }
+  const spec = { record: host, sshConfigFile: 'none' }
+  for (const args of [buildSshArgs(spec), buildScpArgs(spec), terminalArgs(spec), buildTunnelArgs({ ...spec, forwards: ['D:1080'] }),
+    buildSftpInvocation({ site: host, batchLines: ['pwd'] }).args]) {
+    assert.ok(args.includes('CertificateFile="C:/My Keys/test-cert.pub"'))
+  }
+  const checked = await runProcess('ssh', ['-G', ...buildSshArgs(spec)], { timeoutMs: 5000 })
+  assert.equal(checked.exitCode, 0, checked.stderr)
+  assert.match(checked.stdout, /certificatefile C:\/My Keys\/test-cert\.pub/i)
+  await assert.rejects(tool('ssh_hosts', { action: 'update', alias: 'db', certificatePath: 'C:\\x.pub"\nProxyCommand=bad' }), /certificatePath/)
+  await tool('ssh_hosts', { action: 'update', alias: 'db', certificatePath: '' })
+  assert.equal((await post('list')).value.hosts[0].certificatePath, '')
+})
+
+test('custom curl path is fixed by plugin config, credentials remain in stdin, FTPS session reuse is distinct', () => {
+  const opts = { site: { ...record, protocol: 'ftps' }, password: 'temporary secret', operation: 'list', remotePath: '/' }
+  const curlExecutable = 'C:\\Program Files\\OpenSSL curl\\curl.exe'
+  const invocation = buildCurlInvocation({ ...opts, curlExecutable })
+  assert.equal(invocation.executable, curlExecutable)
+  assert.deepEqual(invocation.args, ['-K', '-'])
+  assert.match(invocation.input, /temporary secret/)
+  assert.throws(() => buildCurlInvocation({ ...opts, curlExecutable: 'curl.exe -k' }), /absolute/)
+  assert.equal(classifyFtpCategory({ exitCode: 13, stderr: '522 SSL connection failed; session reuse required' }), 'tls-reuse')
+})
+
+test('manual login permits console challenges and does not send the target password to askpass', async () => {
+  const connection = { record, interactiveAuth: true, sshConfigFile: 'none', secret: 'do-not-forward' }
+  const args = terminalArgs(connection)
+  const result = await runProcess('ssh', ['-G', ...args], { timeoutMs: 5000 })
+  assert.equal(result.exitCode, 0, result.stderr)
+  assert.match(result.stdout, /batchmode (no|false)/i)
+  assert.match(result.stdout, /kbdinteractiveauthentication (yes|true)/i)
+  assert.match(result.stdout, /preferredauthentications publickey,keyboard-interactive,password/i)
+  await openTerminal(connection, async (exe, argv, { env }) => {
+    assert.equal(env.SSH_ASKPASS_REQUIRE, 'never')
+    assert.equal(env.DSH_SSH_ASKPASS_SECRET, undefined)
+    assert.doesNotMatch(env.DSH_TERMINAL_ARGS, /do-not-forward/)
+    return { exitCode: 0, stdout: '1234' }
+  })
+})
+
+test('batch targets are distinct on Windows and progress excludes an existing partial file', () => {
+  const args = { direction: 'download', local: 'results/{host}/file.bin' }
+  assert.equal(batchDestinations(args, ['db', 'web']).get('web').local, 'results/web/file.bin')
+  assert.throws(() => batchDestinations(args, ['DB', 'db']), /collision/)
+  for (const name of ['..', '../bad', 'CON', 'test.', 'C:dir']) assert.throws(() => batchDestinations(args, [name]))
+  assert.throws(() => batchDestinations({ ...args, local: 'one.bin' }, ['db', 'web']))
+  assert.equal(progressLine(400, 200, 2000, 1000), 'received 400 B · 40.0% · 100 B/s · ETA 6s\n')
+})
+
+test('Windows cmd executes an encoded PowerShell prefix and final digest for literal paths', async (t) => {
+  const file = join(await scratch(t), "带 空格'&%file.bin")
+  const { createHash } = await import('node:crypto')
+  const bytes = Buffer.alloc(150000, 17)
+  await writeFile(file, bytes)
+  for (const prefix of [undefined, null, 70000, 0]) {
+    const command = remoteFileCommand('cmd', file, prefix)
+    assert.doesNotMatch(command, /file.bin/)
+    const result = await runProcess('cmd.exe', ['/Q', '/D', '/C', command], { timeoutMs: 15000 })
+    assert.equal(result.exitCode, 0, result.stderr)
+    const digest = createHash('sha256').update(bytes.subarray(0, prefix ?? bytes.length)).digest('hex')
+    assert.equal(result.stdout.trim().toLowerCase(), (prefix === undefined ? '' : 'dsh-file 150000 ') + digest)
+  }
+})
+
+test('POSIX key removal preserves unrelated keys, rejects duplicate matches and never changes the real account', async (t) => {
+  const bash = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'Git', 'bin', 'bash.exe')
+  if (!(await import('node:fs')).existsSync(bash)) return t.skip('Git Bash is unavailable')
+  const dir = await scratch(t)
+  const { spawnSync } = await import('node:child_process')
+  const run = (script) => spawnSync(bash, ['--noprofile', '--norc', '-c', 'export HOME="$PWD"; test -f .fixture || exit 101;\n' + script],
+    { cwd: dir, windowsHide: true, encoding: 'utf8', env: { ...process.env, BASH_ENV: '', ENV: '' } })
+  await writeFile(join(dir, '.fixture'), '')
+  const key = await generateKey(dir, 'ed25519', 'example passphrase', await ensureAskpass(dir), hardenFilePermissions)
+  try {
+    const file = join(dir, '.ssh', 'authorized_keys')
+    const first = run(deployScript(key.publicKey))
+    if (first.stderr?.includes('NtCreateDirectoryObject')) return t.skip('Git Bash blocked by Windows sandbox')
+    assert.equal(first.status, 0, first.stderr)
+    assert.equal(run(deployScript(key.publicKey)).status, 0)
+    const original = await readFile(file, 'utf8')
+    assert.equal(original.trim(), key.publicKey)
+    const conflict = original + 'restrict ' + key.publicKey + '\n'
+    await writeFile(file, conflict)
+    assert.notEqual(run(revokeScript(key.publicKey)).status, 0)
+    assert.equal(await readFile(file, 'utf8'), conflict)
+    await writeFile(file, '# keep\n' + key.publicKey + '\nssh-ed25519 other key\n')
+    const removed = run(revokeScript(key.publicKey))
+    assert.equal(removed.status, 0, removed.stderr)
+    assert.equal(await readFile(file, 'utf8'), '# keep\nssh-ed25519 other key\n')
+    const source = join(dir, 'source.bin')
+    await writeFile(source, 'abcdefgh')
+    const prefix = run(remoteFileCommand('posix', 'source.bin', 3))
+    assert.match(prefix.stdout, /^DSH-FILE 8 ba7816bf/)
+  } finally { await resetFilePermissions(key.privateKeyPath) }
+})
+
+test('audit settings persist and config export reveals only confirmed connection fields', async (t) => {
+  const dir = await scratch(t)
+  const { post } = harness(t, dir)
+  assert.equal((await post('audit')).value.enabled, false)
+  assert.ok((await post('audit', { enabled: true })).value.enabled)
+  assert.ok((await post('save', { ...record, authType: 'password', password: 'private-value', compression: true })).ok)
+  assert.equal((await post('exportConfig')).ok, false)
+  const contents = (await post('exportConfig', { confirm: true })).value
+  assert.match(contents, /Host db\n  HostName example.invalid/)
+  assert.match(contents, /Compression yes/)
+  assert.doesNotMatch(contents, /private-value|password|authType/)
+  const reopened = harness(t, dir)
+  const audit = (await reopened.post('audit')).value
+  assert.ok(audit.enabled)
+  assert.ok(audit.entries.some((entry) => entry.action === 'exportConfig'))
+  assert.doesNotMatch(JSON.stringify(audit), /private-value|example.invalid/)
+  assert.deepEqual((await reopened.post('audit', { alias: 'none' })).value.entries, [])
+  assert.equal((await reopened.post('audit', { enabled: false })).value.enabled, false)
+  assert.equal(new Audit(join(dir, 'audit'), false).enabled, false)
+  const { exportConfig } = await import('../lib/hosts.js')
+  assert.throws(() => exportConfig([{ ...record, username: 'user\nProxyCommand unexpected' }]))
+  assert.throws(() => exportConfig([record, { ...record, alias: 'DB' }]))
 })

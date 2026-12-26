@@ -32,7 +32,7 @@ In one sentence: it protects **credentials at rest**, not a machine that has alr
   (`.dsh-ssh-*.log`) that may contain command output. Judge the target's accessibility accordingly and clean
   up after the task.
 - The default `accept-new` trusts first contact. Set `hostKeyPolicy: "strict"` before connecting and verify the SHA256 fingerprint independently before confirming trust. Scanning requires direct access.
-- Live previews and final output can contain sensitive data. Encrypted backups exclude private key files.
+- Live previews and final output can contain sensitive data. Default backups include saved passwords. Full backups also contain managed private keys and host trust. Store the password separately. Changing the master password does not revoke prior backups or data keys.
 - **A timeout is not a stop.** When the local client is interrupted the remote command may still be running.
   The plugin says so explicitly; prefer `detach` where the conditions allow.
 

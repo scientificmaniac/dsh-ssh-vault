@@ -2,8 +2,9 @@
  * 兼容层回归：识别 `dsh-vm-control`、校验契约、处理别名冲突与失败降级。
  *
  * 这一组测试不启动 Host，也不需要 VMware：发现动作只读文件与 ESM 导出，导入动作写的是
- * 内存里的假保险库。真实插件的目录就在仓库里，所以「能识别」这条结论是真的；坏掉的
- * 插件用临时目录伪造，覆盖清单损坏、版本越界、入口缺失、import 抛错等失败路径。
+ * 内存里的假保险库。契约样本在测试自己的临时目录里生成，不依赖旁边是否检出独立的
+ * `dsh-vm-control` 仓库，因此 GitHub Actions 的干净检出也能运行；坏掉的插件用临时目录
+ * 伪造，覆盖清单损坏、版本越界、入口缺失、import 抛错等失败路径。
  *
  * 运行：node test/vm-control-compat.mjs
  */
@@ -81,6 +82,9 @@ async function fakePlugin({
   return dir
 }
 
+// 与 dsh-vm-control 1.x 相同形状的 ESM 入口；独立仓库未检出时，契约测试仍应可运行。
+const contractDir = await fakePlugin({ version: '1.1.0' })
+
 // —— 版本工具 ——
 check('解析版本', JSON.stringify(parseVersion('v1.2.3-beta')) === JSON.stringify([1, 2, 3]), JSON.stringify(parseVersion('v1.2.3-beta')))
 check('解析非法版本', parseVersion('abc') === undefined)
@@ -90,34 +94,41 @@ check('兼容区间排除 2.0', !satisfiesRange('2.0.0'))
 check('区间说明', rangeLabel() === `>=${VM_CONTROL_SUPPORTED_RANGE.min} <${VM_CONTROL_SUPPORTED_RANGE.max}`, rangeLabel())
 
 // —— 候选目录 ——
-const explicitOnly = candidateDirs({ dir: 'C:\\vms\\dsh-vm-control', packageRoot: 'C:\\plugins\\dsh-ssh-vault', searchRoots: ['C:\\extra'] })
+// 用当前平台的根目录构造绝对路径，避免把 Windows 盘符路径交给 Linux 的 path.resolve。
+const fixtureBase = path.join(path.parse(process.cwd()).root, 'dsh-vm-compat-layout-fixture')
+const fixturePackage = path.join(fixtureBase, 'plugins', 'dsh-ssh-vault')
+const fixtureExtra = path.join(fixtureBase, 'extra')
+const explicitOnly = candidateDirs({ dir: path.join(fixtureBase, 'vms', 'dsh-vm-control'), packageRoot: fixturePackage, searchRoots: [fixtureExtra] })
 check('显式目录是排他的', explicitOnly.length === 1 && explicitOnly[0].toLowerCase().endsWith('dsh-vm-control'), explicitOnly.join(' | '))
-const candidates = candidateDirs({ packageRoot: 'C:\\plugins\\dsh-ssh-vault', searchRoots: ['C:\\extra'] })
-check('搜索根会被补上包名', candidates.some((item) => item.toLowerCase() === 'c:\\extra\\dsh-vm-control'), candidates.join(' | '))
+const candidates = candidateDirs({ packageRoot: fixturePackage, searchRoots: [fixtureExtra] })
+// Windows 文件系统大小写不敏感；Linux 必须保持传入路径的大小写。
+const expectedExtra = path.join(fixtureExtra, VM_CONTROL_NAME)
+const pathKey = (item) => process.platform === 'win32' ? item.toLowerCase() : item
+check('搜索根会被补上包名', candidates.some((item) => pathKey(item) === pathKey(expectedExtra)), candidates.join(' | '))
 check('候选目录去重', new Set(candidates.map((item) => item.toLowerCase())).size === candidates.length, candidates.join(' | '))
 
-// —— 识别仓库里真实的 dsh-vm-control ——
-const realRaw = await probeVmControl({})
-check('识别到真实插件', realRaw.found === true, JSON.stringify(realRaw.issues))
-check('读到版本 1.x', typeof realRaw.version === 'string' && realRaw.version.startsWith('1.'), String(realRaw.version))
-check('入口导出 apply 与 inject', realRaw.moduleExports?.ok === true
-  && realRaw.moduleExports.exports.hasApply === true
-  && realRaw.moduleExports.exports.inject.includes('tools'), JSON.stringify(realRaw.moduleExports))
-check('真实插件没有契约问题', realRaw.issues.length === 0, JSON.stringify(realRaw.issues))
+// —— 识别兼容契约样本，不依赖未入库的独立插件仓库 ——
+const contractRaw = await probeVmControl({ dir: contractDir })
+check('识别到兼容插件', contractRaw.found === true, JSON.stringify(contractRaw.issues))
+check('读到版本 1.x', typeof contractRaw.version === 'string' && contractRaw.version.startsWith('1.'), String(contractRaw.version))
+check('入口导出 apply 与 inject', contractRaw.moduleExports?.ok === true
+  && contractRaw.moduleExports.exports.hasApply === true
+  && contractRaw.moduleExports.exports.inject.includes('tools'), JSON.stringify(contractRaw.moduleExports))
+check('兼容插件没有契约问题', contractRaw.issues.length === 0, JSON.stringify(contractRaw.issues))
 
-const realStatus = renderStatus(realRaw, { services: REAL_SERVICES() })
-check('状态 ready', realStatus.state === 'ready', realStatus.state)
-check('导入可用', realStatus.importReady === true)
-check('命名空间互不重叠', realStatus.namespaces.disjoint === true, JSON.stringify(realStatus.namespaces.collisions))
-check('工具前缀不同', realStatus.namespaces.theirs.toolPrefix !== SSH_NAMESPACE.toolPrefix)
-check('边界声明：不激活对方插件', realStatus.boundary.activatesPlugin === false)
-check('边界声明：不注册对方工具', realStatus.boundary.registersPluginTools === false)
-check('边界声明：接受字段白名单', Array.isArray(realStatus.boundary.acceptedFields) && realStatus.boundary.acceptedFields.includes('vmx'))
-check('加载顺序声明为独立', realStatus.loadOrder === 'independent')
-check('中文状态消息可读', realStatus.message.includes(VM_CONTROL_NAME) && realStatus.message.includes(realRaw.version), realStatus.message)
+const contractStatus = renderStatus(contractRaw, { services: REAL_SERVICES() })
+check('状态 ready', contractStatus.state === 'ready', contractStatus.state)
+check('导入可用', contractStatus.importReady === true)
+check('命名空间互不重叠', contractStatus.namespaces.disjoint === true, JSON.stringify(contractStatus.namespaces.collisions))
+check('工具前缀不同', contractStatus.namespaces.theirs.toolPrefix !== SSH_NAMESPACE.toolPrefix)
+check('边界声明：不激活对方插件', contractStatus.boundary.activatesPlugin === false)
+check('边界声明：不注册对方工具', contractStatus.boundary.registersPluginTools === false)
+check('边界声明：接受字段白名单', Array.isArray(contractStatus.boundary.acceptedFields) && contractStatus.boundary.acceptedFields.includes('vmx'))
+check('加载顺序声明为独立', contractStatus.loadOrder === 'independent')
+check('中文状态消息可读', contractStatus.message.includes(VM_CONTROL_NAME) && contractStatus.message.includes(contractRaw.version), contractStatus.message)
 
 // —— 可选服务缺失只提示、不阻断 ——
-const noWeb = renderStatus(realRaw, {
+const noWeb = renderStatus(contractRaw, {
   services: { tools: true, webServer: false, commands: false, settings: false },
 })
 check('缺 webServer 仍是 ready', noWeb.state === 'ready', noWeb.state)
@@ -193,7 +204,7 @@ check('多副本降级但仍可导入', duplicatedStatus.state === 'degraded' &&
 
 // —— 导入：正常路径与幂等 ——
 const store = memoryStore()
-const compat = createVmControlCompat({ store, serviceProbe: REAL_SERVICES })
+const compat = createVmControlCompat({ dir: contractDir, store, serviceProbe: REAL_SERVICES })
 const payload = {
   alias: 'kali-linux',
   host: '192.0.2.10',
@@ -235,7 +246,7 @@ const conflictStore = memoryStore([{
   credentialRef: 'manual-ref',
   bindAddress: '192.0.2.200',
 }])
-const conflicts = createVmControlCompat({ store: conflictStore, serviceProbe: REAL_SERVICES })
+const conflicts = createVmControlCompat({ dir: contractDir, store: conflictStore, serviceProbe: REAL_SERVICES })
 const conflict = await conflicts.importHost(payload)
 check('同名他源记录默认拒绝', conflict.code === 'alias-conflict', JSON.stringify(conflict))
 check('冲突给出候选别名', Array.isArray(conflict.details?.suggestions) && conflict.details.suggestions[0] === 'kali-linux-2', JSON.stringify(conflict.details))
@@ -261,6 +272,7 @@ check('覆盖删除了旧来源别名', !conflictStore.map.has('kali-linux-2'), 
 check('覆盖给出说明', overwritten.value?.warnings?.some((warning) => warning.code === 'overwrote-foreign' || warning.code === 'replaced-source'), JSON.stringify(overwritten.value?.warnings))
 
 const disabledOverwrite = createVmControlCompat({
+  dir: contractDir,
   store: memoryStore([{ alias: 'kali-linux', host: '192.0.2.9', port: 22, username: 'root', auth: { type: 'password', password: 'x' } }]),
   serviceProbe: REAL_SERVICES,
   allowOverwrite: false,
@@ -270,7 +282,7 @@ check('allowOverwrite=false 时拒绝覆盖', blocked.code === 'alias-conflict',
 
 // —— 导入：字段校验 ——
 const validationStore = memoryStore()
-const validating = createVmControlCompat({ store: validationStore, serviceProbe: REAL_SERVICES })
+const validating = createVmControlCompat({ dir: contractDir, store: validationStore, serviceProbe: REAL_SERVICES })
 for (const [label, override, code] of [
   ['非法别名', { alias: '软件安全' }, 'invalid-alias'],
   ['缺地址', { host: '' }, 'missing-host'],
@@ -286,7 +298,7 @@ for (const [label, override, code] of [
 check('校验失败不写入', validationStore.map.size === 0, String(validationStore.map.size))
 
 const inheritedStore = memoryStore()
-const inheriting = createVmControlCompat({ store: inheritedStore, serviceProbe: REAL_SERVICES })
+const inheriting = createVmControlCompat({ dir: contractDir, store: inheritedStore, serviceProbe: REAL_SERVICES })
 await inheriting.importHost(payload)
 const inherited = await inheriting.importHost({ ...payload, password: undefined })
 check('留空口令时沿用旧口令', inherited.value?.updated === true
@@ -318,7 +330,7 @@ const apiStore = memoryStore([{
   username: 'root',
   auth: { type: 'password', password: 'keep-me' },
 }])
-const apiCompat = createVmControlCompat({ store: apiStore, serviceProbe: REAL_SERVICES })
+const apiCompat = createVmControlCompat({ dir: contractDir, store: apiStore, serviceProbe: REAL_SERVICES })
 const api = createVaultApi({
   vault: apiStore,
   vaultDir: path.join(tmpdir(), 'dsh-vm-compat-vault'),

@@ -15,8 +15,8 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { changeAuth, hostOptions, jumpChain, selectHosts } from './lib/hosts.js'
-import { createIdentityManager, deployScript, generateKey, verifyLocalKey } from './lib/identity.js'
-import { copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
+import { createIdentityManager, deployScript, generateKey, managedKeys, checkManagedKey, revokeScript } from './lib/identity.js'
+import { batchDestinations, copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
 import { openTerminal } from './lib/terminal.js'
 import { Audit, LiveOutput, runBatch } from './lib/operations.js'
 import { registerSshJob } from './lib/background.js'
@@ -376,7 +376,6 @@ export function apply(ctx, config = {}) {
     masterPassword: config.masterPassword,
     idleLockMs: config.idleLockMs,
     onLock: async () => {
-      generatedKeys.clear()
       savedTunnels.clear()
       await Promise.all(tunnelManager.list().map(({ id }) => tunnelManager.stop({ id })))
     },
@@ -578,9 +577,9 @@ export function apply(ctx, config = {}) {
    * @param bindAddress - 本次调用覆盖的出口源地址。
    * @returns 传给执行层的参数。
    */
-  const connectionFor = async (record, timeoutMs, bindAddress, extraNotes) => {
+  const connectionFor = async (record, timeoutMs, bindAddress, extraNotes, interactiveAuth = false) => {
     const askpass = await prepare()
-    const { value: secret, note: secretNote } = await resolveSecret(record)
+    const { value: secret, note: secretNote } = interactiveAuth ? {} : await resolveSecret(record)
     if (outputDirReady === undefined) outputDirReady = mkdir(outputDir, { recursive: true }).catch(() => undefined)
     await outputDirReady
     if (record.jump) {
@@ -593,7 +592,7 @@ export function apply(ctx, config = {}) {
         hops.push({
           record: {
             ...hostOptions(hop), alias: hop.alias, host: hop.host, username: hop.username,
-            bindAddress: hop.bindAddress, auth: { type: hop.auth?.type, privateKeyPath: hop.auth?.privateKeyPath },
+            bindAddress: hop.bindAddress, auth: { type: hop.auth?.type, privateKeyPath: hop.auth?.privateKeyPath, certificatePath: hop.auth?.certificatePath },
           },
           secret: value, destination,
         })
@@ -688,32 +687,55 @@ export function apply(ctx, config = {}) {
     return identities(record, args, signal)
   })
 
-  // The UI can deploy only a key it generated in this plugin instance, to that same saved host.
-  const generatedKeys = new Map()
-  const manageKey = async ({ action, alias, type, passphrase, fingerprint, confirm }) => withHostLock(alias, async () => {
+  // Key maintenance is exposed only in authenticated settings. Never accept
+  // private key paths or arbitrary public keys from the browser for these actions.
+  const manageKey = async ({ action, alias, type, passphrase, fingerprint, oldFingerprint, confirm }) => withHostLock(alias, async () => {
     const host = await requireHost(alias)
+    const keys = managedKeys(vaultDir, host)
+    if (action === 'list') return keys
     if (action === 'generate') {
       const key = await generateKey(vaultDir, type, passphrase, await prepare(), hardenFilePermissions)
-      generatedKeys.set(alias, { ...key, updatedAt: host.updatedAt })
+      const entry = { name: basename(key.privateKeyPath), publicKey: key.publicKey }
+      const saved = await vault.patch(alias, { managedKeys: [...(host.managedKeys ?? []), entry] }, host)
+      if (!saved) throw new Error('Host was removed while generating the key.')
       return key
     }
-    const key = generatedKeys.get(alias)
-    if (action !== 'deploy' || confirm !== true || !key || key.fingerprint !== fingerprint || host.updatedAt !== key.updatedAt) {
-      throw new Error('Generate a key for this host and confirm its fingerprint before deploying.')
+    const key = keys.find((item) => item.fingerprint === fingerprint)
+    const old = action === 'rotate' ? keys.find((item) => item.fingerprint === oldFingerprint) : key
+    if (!['deploy', 'rotate', 'revoke'].includes(action) || confirm !== true || !key || !old || (action === 'rotate' && old === key)) {
+      throw new Error('Select distinct managed keys for rotation and confirm the fingerprints.')
     }
-    if (typeof passphrase !== 'string' || !passphrase) throw new Error('Key passphrase required.')
-    if (shellKind(pickShell(host.shell)) !== 'posix') throw new Error('Deployment requires a POSIX shell.')
+    if (shellKind(pickShell(host.shell)) !== 'posix') throw new Error('Key management requires a POSIX shell.')
+    const usingOld = host.auth?.type === 'key' && resolve(host.auth.privateKeyPath).toLowerCase() === resolve(old.privateKeyPath).toLowerCase()
+    if (action === 'revoke' && host.auth?.type !== 'password') throw new Error('Switch to a working password login before revoking a key, or use rotation.')
+    if (action === 'rotate' && host.auth?.type !== 'password' && (!usingOld || host.auth.certificatePath)) {
+      throw new Error('Rotate the active private key without a certificate, or switch to password login first.')
+    }
     const connection = await connectionFor(host, 30000)
-    await verifyLocalKey(key, passphrase, connection.askpassPath)
+    const remove = async (login) => {
+      const result = await runRemote({ ...login, command: revokeScript(old.publicKey) })
+      if (result.exitCode !== 0) throw new Error('Could not confirm old key removal. Check the exact authorized_keys entry. Local key files are retained.')
+    }
+    if (action === 'revoke') {
+      await remove(connection)
+      return { revoked: true }
+    }
+    await checkManagedKey(key, passphrase, connection.askpassPath)
     const deployed = await runRemote({ ...connection, command: deployScript(key.publicKey) })
     if (deployed.exitCode !== 0) throw new Error('Could not install the public key. Check remote file permissions.')
-    const verified = await runRemote({
-      ...connection, secret: passphrase,
-      record: { ...connection.record, auth: { type: 'key', privateKeyPath: key.privateKeyPath } },
-      command: 'true',
-    })
-    if (verified.exitCode !== 0) throw new Error('Public key written, but key login failed. Original authentication is unchanged.')
-    return { verified: true }
+    const auth = { type: 'key', privateKeyPath: key.privateKeyPath }
+    const replacement = { ...connection, secret: passphrase, sshConfigFile: 'none',
+      record: { ...connection.record, hostKeyPolicy: 'strict', auth: { ...auth, verifyOnly: true } } }
+    const verified = await runRemote({ ...replacement, command: 'true' })
+    if (verified.exitCode !== 0) throw new Error('New key written, but login failed. Previous access was retained.')
+    if (action === 'rotate') {
+      if (usingOld) {
+        const updated = await vault.patch(alias, { auth: { ...auth, passphrase } }, host)
+        if (!updated) throw new Error('Host removed. Old key retained.')
+      }
+      await remove(replacement)
+    }
+    return { verified: true, rotated: action === 'rotate', switched: usingOld && action === 'rotate' }
   })
 
   /**
@@ -796,6 +818,7 @@ export function apply(ctx, config = {}) {
           description: 'Password to store. Prefer credentialRef when the user has not already written the password in this '
             + 'conversation: a password passed here is recorded in the session log before it is encrypted. Omit for key or agent authentication.',
         },
+        certificatePath: { type: 'string', description: 'Optional absolute local path to an OpenSSH user certificate (.pub) for key authentication. Empty clears it.' },
         privateKeyPath: {
           type: 'string',
           description: 'Absolute path to a private key file on this machine. Use instead of password for key authentication. '
@@ -871,7 +894,7 @@ export function apply(ctx, config = {}) {
           `account: ${reveal ? record.username : maskUser(record.username)}`,
           ...Object.entries(hostOptions(record)).filter(([k]) => k !== 'port').map(([k, v]) => `${k}: ${v}`),
           `auth: ${record.auth?.type ?? 'agent'}`,
-          ...(record.auth?.type === 'key' ? [`privateKey: ${record.auth.privateKeyPath}`, `keyPassphrase: ${record.auth.passphrase ? 'set' : 'none'}`] : []),
+          ...(record.auth?.type === 'key' ? [`privateKey: ${record.auth.privateKeyPath}`, ...(record.auth.certificatePath ? [`certificate: ${record.auth.certificatePath}`] : []), `keyPassphrase: ${record.auth.passphrase ? 'set' : 'none'}`] : []),
           ...(record.auth?.type === 'password' ? [`password: ${record.auth.password ? 'set (stored encrypted)' : 'missing'}`] : []),
           ...(record.credentialRef ? [`credentialRef: ${record.credentialRef}`] : []),
           ...(record.sudoPassword ? ['sudoPassword: set (stored encrypted)'] : []),
@@ -950,6 +973,28 @@ export function apply(ctx, config = {}) {
     },
   })))
 
+  const batchFields = {
+    hosts: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 64, description: 'Run on these saved aliases, once per host.' },
+    tag: { type: 'string', description: 'Run on all saved hosts with this exact tag (max 64).' },
+    concurrency: { type: 'integer', minimum: 1, maximum: 8, description: 'Parallel hosts for a batch, default 4.' },
+  }
+  const runSelected = async (args, exec, single, planBatch) => {
+    if ([args.host, args.hosts, args.tag].filter((item) => item !== undefined).length !== 1) {
+      throw new Error('Choose exactly one of host, hosts or tag.')
+    }
+    if (args.host !== undefined) {
+      const result = await single(args, exec)
+      return result.text
+    }
+    if (args.run_in_background || args.detach) throw new Error('Batch runs must stay in the foreground.')
+    if (args.tag !== undefined && (typeof args.tag !== 'string' || !args.tag.trim())) throw new Error('An empty tag cannot select hosts.')
+    const aliases = args.tag !== undefined ? selectHosts(await vault.list(), { tag: args.tag }).map((h) => h.alias) : args.hosts
+    const plan = planBatch?.(aliases)
+    return runBatch(aliases, args.concurrency, exec.signal, (host) => single({ ...args, host, ...plan?.get(host) }, {
+      ...exec, preview: (text) => exec.preview?.(`[${host}] ${text}`),
+    }))
+  }
+
   const runTool = {
     name: 'ssh_run',
     terminal: true,
@@ -971,9 +1016,7 @@ export function apply(ctx, config = {}) {
           type: 'string',
           description: 'Alias of a host saved in the SSH vault.',
         },
-        hosts: { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 64, description: 'Run on these saved aliases, once per host.' },
-        tag: { type: 'string', description: 'Run on all saved hosts with this exact tag (max 64).' },
-        concurrency: { type: 'integer', minimum: 1, maximum: 8, description: 'Parallel hosts for a batch, default 4.' },
+        ...batchFields,
         command: {
           type: 'string',
           description: 'Shell command to run on the remote host, written for that host\'s shell. Omit when command_array is given.',
@@ -1075,19 +1118,7 @@ export function apply(ctx, config = {}) {
       },
     },
     execute: async (args, exec) => {
-      if ([args.host, args.hosts, args.tag].filter((item) => item !== undefined).length !== 1) {
-        throw new Error('Choose exactly one of host, hosts or tag.')
-      }
-      if (args.host !== undefined) {
-        const result = await runOne(args, exec)
-        return result.text
-      }
-      if (args.run_in_background || args.detach) throw new Error('Batch runs must stay in the foreground.')
-      if (args.tag !== undefined && !args.tag.trim()) throw new Error('An empty tag cannot select hosts.')
-      const aliases = args.tag !== undefined ? selectHosts(await vault.list(), { tag: args.tag }).map((h) => h.alias) : args.hosts
-      return runBatch(aliases, args.concurrency, exec.signal, (host) => runOne({ ...args, host }, {
-        ...exec, preview: (text) => exec.preview?.(`[${host}] ${text}`),
-      }))
+      return runSelected(args, exec, runOne)
     },
   }
 
@@ -1182,21 +1213,86 @@ export function apply(ctx, config = {}) {
   }
   ctx.effect(() => ctx.tools.register(registerTool(runTool)))
 
+  const transferOne = async (args, exec) => {
+    const record = await requireHost(args.host)
+    validateTransfer(args)
+    const wantsSudo = args.sudo === true
+    // flatten 只对目录传输有意义；显式传了却没用 recursive 时直接报错，
+    // 免得调用方以为已经合并、实际只传了一个文件。
+    if (args.flatten !== undefined && args.recursive !== true) {
+      throw new Error(t('xfer.flattenNeedsRecursive'))
+    }
+    const effectiveShell = pickShell(record.shell, args.shell)
+    if (wantsSudo && shellKind(effectiveShell) !== 'posix') {
+      throw new Error(t('sudo.nonPosix', { alias: record.alias, shell: effectiveShell }))
+    }
+    const cwd = exec.agent?.session?.header?.cwd
+    const local = isAbsolute(args.local) || cwd === undefined ? args.local : resolve(cwd, args.local)
+    // 下载时自动创建本地父目录。scp 自己不会建，原先用户必须先手工 mkdir 一次，
+    // 而且那时候失败信息还会把原因引向"远端路径不存在"。
+    if (args.direction === 'download') {
+      await mkdir(dirname(local), { recursive: true })
+    }
+    const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
+    const sudoResolved = wantsSudo ? await resolveSudoPassword(record) : { value: undefined }
+    const spec = {
+      expectedBytes: args.expected_bytes, resume: args.resume === true, retries: args.retries, limitKbps: args.limit_kbps, verify: args.verify ?? (args.resume === true),
+      sftpExecutable: config.sftpExecutable ?? 'sftp',
+      ...connection,
+      direction: args.direction,
+      local,
+      remote: args.remote,
+      recursive: args.recursive === true,
+      flatten: args.flatten,
+      sudo: wantsSudo,
+      sudoPassword: sudoResolved.value,
+      normalizeEol: args.normalize_eol === true,
+      mode: args.mode,
+      owner: args.owner,
+      preserveMode: args.preserve_mode === true,
+      shell: args.shell,
+    }
+    const runner = (options) => audit.track('ssh_transfer', record.alias, args.direction, exec.agent?.id, () => transferFile(options))
+    if (args.run_in_background) {
+      const registry = ctx.get('jobs')
+      if (!registry) throw new Error(t('err.jobsUnavailable'))
+      const id = registerSshJob(registry, { ...spec, command: args.direction }, { owner: exec.agent?.id, runner })
+      return { ok: true, text: `started background job ${id}\nRead progress with job_output and stop it with job_kill.` }
+    }
+    const result = await withHostLock(record.alias, () => runner({ ...spec, signal: exec.signal, onData: exec.preview }))
+    if (result.aborted) {
+      throw new Error(t('err.transferCancelled', { stderr: result.stderr?.trim() ?? '' }))
+    }
+    const verb = args.direction === 'upload' ? 'Uploaded to' : 'Downloaded from'
+    const head = result.exitCode === 0
+      ? `${verb} ${record.alias}: ${args.direction === 'upload' ? `${local} -> ${args.remote}` : `${args.remote} -> ${local}`}`
+      : `Transfer to ${record.alias} failed`
+    const detail = result.stderr?.trim()
+    const notes = Array.isArray(result.notes) ? result.notes : []
+    const categoryKey = typeof result.category === 'string' ? CATEGORY_MESSAGE[result.category] : undefined
+    // 传输超时同样不是「完成但失败」：文件可能只传了一半，必须让调用方看到这条置顶提示。
+    const incomplete = result.timedOut === true ? t('err.incompleteTimeout') : undefined
+    const text = [incomplete, head, detail, ...(categoryKey === undefined ? [] : [t(categoryKey)]), ...notes, ...exitStatusMarkers(result)]
+      .filter((line) => typeof line === 'string' && line.length > 0).join('\n')
+    return { ok: result.exitCode === 0 && !result.timedOut, text }
+  }
+
   ctx.effect(() => ctx.tools.register(registerTool({
     name: 'ssh_transfer',
     terminal: true,
     presentCall: (args) => terminalCall(
       `scp ${args.direction === 'upload' ? `${args.local} → ${args.remote}` : `${args.remote} → ${args.local}`}`,
-      args.host,
+      args.host ?? args.hosts?.join(', ') ?? args.tag,
     ),
     presentResult: (_args, result) => terminalResult(result),
-    description: 'Copy files between this machine and a saved SSH host over SCP. '
+    description: 'Choose one of host, hosts, tag. Batch uploads send one local source to each host. Batch downloads require {host} in local, e.g. "logs/{host}/app.log". Batches are foreground only. '
       + 'Relative local paths resolve against the session working directory. The host is addressed by vault alias, '
       + 'and the connection address, account, and password come from the encrypted vault.',
     parameters: {
       type: 'object',
       additionalProperties: false,
       properties: {
+        ...batchFields,
         host: {
           type: 'string',
           description: 'Alias of a host saved in the SSH vault.',
@@ -1219,7 +1315,7 @@ export function apply(ctx, config = {}) {
           description: 'Copy directories recursively. Required for a directory on either side.',
         },
         ...transferOptions,
-        verify: { type: 'boolean', description: 'Verify single file with SHA-256 after copy (POSIX sha256sum or PowerShell Get-FileHash). Use exact file paths.' },
+        verify: { type: 'boolean', description: 'Verify single file with SHA-256 after copy, default true for resume (POSIX sha256sum or Windows PowerShell, including cmd targets). Use exact file paths.' },
         run_in_background: { type: 'boolean', description: 'Start as a cancellable host job.' },
         flatten: {
           type: 'boolean',
@@ -1268,70 +1364,9 @@ export function apply(ctx, config = {}) {
             + '(e.g. "powershell,cmd"). Defaults to the first declared one.',
         },
       },
-      required: ['host', 'direction', 'local', 'remote'],
+      required: ['direction', 'local', 'remote'],
     },
-    execute: async (args, exec) => {
-      const record = await requireHost(args.host)
-      validateTransfer(args)
-      const wantsSudo = args.sudo === true
-      // flatten 只对目录传输有意义；显式传了却没用 recursive 时直接报错，
-      // 免得调用方以为已经合并、实际只传了一个文件。
-      if (args.flatten !== undefined && args.recursive !== true) {
-        throw new Error(t('xfer.flattenNeedsRecursive'))
-      }
-      const effectiveShell = pickShell(record.shell, args.shell)
-      if (wantsSudo && shellKind(effectiveShell) !== 'posix') {
-        throw new Error(t('sudo.nonPosix', { alias: record.alias, shell: effectiveShell }))
-      }
-      const cwd = exec.agent?.session?.header?.cwd
-      const local = isAbsolute(args.local) || cwd === undefined ? args.local : resolve(cwd, args.local)
-      // 下载时自动创建本地父目录。scp 自己不会建，原先用户必须先手工 mkdir 一次，
-      // 而且那时候失败信息还会把原因引向"远端路径不存在"。
-      if (args.direction === 'download') {
-        await mkdir(dirname(local), { recursive: true })
-      }
-      const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
-      const sudoResolved = wantsSudo ? await resolveSudoPassword(record) : { value: undefined }
-      const spec = {
-        resume: args.resume === true, retries: args.retries, limitKbps: args.limit_kbps, verify: args.verify === true,
-        sftpExecutable: config.sftpExecutable ?? 'sftp',
-        ...connection,
-        direction: args.direction,
-        local,
-        remote: args.remote,
-        recursive: args.recursive === true,
-        flatten: args.flatten,
-        sudo: wantsSudo,
-        sudoPassword: sudoResolved.value,
-        normalizeEol: args.normalize_eol === true,
-        mode: args.mode,
-        owner: args.owner,
-        preserveMode: args.preserve_mode === true,
-        shell: args.shell,
-      }
-      const runner = (options) => audit.track('ssh_transfer', record.alias, args.direction, exec.agent?.id, () => transferFile(options))
-      if (args.run_in_background) {
-        const registry = ctx.get('jobs')
-        if (!registry) throw new Error(t('err.jobsUnavailable'))
-        const id = registerSshJob(registry, { ...spec, command: args.direction }, { owner: exec.agent?.id, runner })
-        return `started background job ${id}\nRead progress with job_output and stop it with job_kill.`
-      }
-      const result = await withHostLock(record.alias, () => runner({ ...spec, signal: exec.signal, onData: exec.preview }))
-      if (result.aborted) {
-        throw new Error(t('err.transferCancelled', { stderr: result.stderr?.trim() ?? '' }))
-      }
-      const verb = args.direction === 'upload' ? 'Uploaded to' : 'Downloaded from'
-      const head = result.exitCode === 0
-        ? `${verb} ${record.alias}: ${args.direction === 'upload' ? `${local} -> ${args.remote}` : `${args.remote} -> ${local}`}`
-        : `Transfer to ${record.alias} failed`
-      const detail = result.stderr?.trim()
-      const notes = Array.isArray(result.notes) ? result.notes : []
-      const categoryKey = typeof result.category === 'string' ? CATEGORY_MESSAGE[result.category] : undefined
-      // 传输超时同样不是「完成但失败」：文件可能只传了一半，必须让调用方看到这条置顶提示。
-      const incomplete = result.timedOut === true ? t('err.incompleteTimeout') : undefined
-      return [incomplete, head, detail, ...(categoryKey === undefined ? [] : [t(categoryKey)]), ...notes, ...exitStatusMarkers(result)]
-        .filter((line) => typeof line === 'string' && line.length > 0).join('\n')
-    },
+    execute: (args, exec) => runSelected(args, exec, transferOne, (aliases) => batchDestinations(args, aliases)),
   })))
 
   // ————————————————————————————————————————————————————————————
@@ -1474,6 +1509,7 @@ export function apply(ctx, config = {}) {
             + 'there at connect time and never enters the conversation. Takes precedence over password.',
         },
         authType: { type: 'string', enum: ['agent', 'password', 'key'], description: 'Explicit authentication for SFTP sites.' },
+        certificatePath: { type: 'string', description: 'Optional absolute local path to an OpenSSH user certificate (.pub) for key authentication. Empty clears it.' },
         privateKeyPath: {
           type: 'string',
           description: 'Absolute path to a private key file, for protocol=sftp key authentication only.',
@@ -1535,7 +1571,7 @@ export function apply(ctx, config = {}) {
           `protocol: ${site.protocol}${site.protocol === 'ftps' ? ` (${site.ftpsMode ?? 'explicit'})` : ''}`,
           `account: ${reveal ? site.username : maskUser(site.username)}`,
           `auth: ${site.auth?.type ?? 'password'}`,
-          ...(site.auth?.type === 'key' ? [`privateKey: ${site.auth.privateKeyPath}`, `keyPassphrase: ${site.auth.passphrase ? 'set' : 'none'}`] : []),
+          ...(site.auth?.type === 'key' ? [`privateKey: ${site.auth.privateKeyPath}`, ...(site.auth.certificatePath ? [`certificate: ${site.auth.certificatePath}`] : []), `keyPassphrase: ${site.auth.passphrase ? 'set' : 'none'}`] : []),
           ...(site.auth?.type === 'password' ? [`password: ${site.auth.password ? 'set (stored encrypted)' : 'missing'}`] : []),
           ...(site.credentialRef ? [`credentialRef: ${site.credentialRef}`] : []),
           ...(typeof site.rootPath === 'string' && site.rootPath.length > 0 ? [`rootPath: ${site.rootPath}`] : []),
@@ -1602,7 +1638,7 @@ export function apply(ctx, config = {}) {
             if (problem !== undefined) throw new Error(problem)
           }
         } else {
-          if ((args.authType && args.authType !== 'password') || args.privateKeyPath || args.passphrase) {
+          if ((args.authType && args.authType !== 'password') || args.privateKeyPath || args.certificatePath || args.passphrase) {
             throw new Error('Only SFTP supports key and agent authentication.')
           }
           if (next.auth?.type !== 'password') next.auth = { type: 'password' }
@@ -1678,7 +1714,8 @@ export function apply(ctx, config = {}) {
   const siteAdvice = (category, stderr) => {
     const text = String(stderr ?? '')
     const advice = []
-    if (category === 'tls') advice.push(t('ftp.action.tlsFailed'))
+    if (category === 'tls-reuse') advice.push(t('ftp.action.tlsReuse'))
+    else if (category === 'tls') advice.push(t('ftp.action.tlsFailed'))
     else if (category === 'auth') advice.push(t('ftp.action.ftpNoLogin'))
     else if (category === 'path') {
       if (/File exists/i.test(text)) advice.push(t('ftp.action.exists'))
@@ -1742,7 +1779,7 @@ export function apply(ctx, config = {}) {
     }
     let result
     try {
-      result = await runCurl({ ...common })
+      result = await runCurl({ ...common, curlExecutable: config.curlExecutable })
     } catch (error) {
       // `spawn curl ENOENT`：被裁掉 curl 的环境（精简版 Windows、部分容器镜像）。
       // 原始错误只有一句 "spawn curl ENOENT"，说不出该换什么，这里补上。
@@ -1989,7 +2026,7 @@ export function apply(ctx, config = {}) {
           const label = action === 'upload' ? `${localPath} -> ${remotePath}` : `${remotePath} -> ${localPath}`
           if (action === 'download') await mkdir(dirname(localPath), { recursive: true })
           const result = await audit.track('ftp', site.alias, action, exec.agent?.id, async () => {
-            const outcome = await copyWithRetry({ local: localPath, direction: action, retries: args.retries,
+            const outcome = await copyWithRetry({ local: localPath, direction: action, total: args.expected_bytes, resume: args.resume, retries: args.retries,
               signal: exec.signal, onData: exec.preview }, () => runSiteOperation({
               site, operation: action, remotePath, localPath, recursive: args.recursive === true,
               createDirs: args.create_dirs === true, resume: args.resume === true, limitKbps: args.limit_kbps,
@@ -2107,12 +2144,81 @@ export function apply(ctx, config = {}) {
     },
   })))
 
+  const probeOne = async (args, exec) => {
+    const record = await requireHost(args.host)
+    const effectiveShell = pickShell(record.shell, args.shell)
+    const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
+    const result = await withHostLock(record.alias, () => audit.track('ssh_probe', record.alias, 'probe', exec.agent?.id, () => runRemote({
+      ...connection,
+      command: buildFullProbeScript(effectiveShell),
+      onData: exec.preview,
+      shell: args.shell,
+      signal: exec.signal,
+    })))
+    if (result.aborted) throw new Error(t('err.probeCancelled', { output: renderRun(result) }))
+    const reachable = result.exitCode === 0 && !result.timedOut
+    const endpoint = revealByDefault ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`
+    const account = revealByDefault ? record.username : maskUser(record.username)
+    const route = connection.record[jumpRoute]?.hops.map((hop) => hop.record.alias).reverse()
+    const via = route?.length ? `\nRoute: ${[...route, record.alias].join(' → ')}` : ''
+    const header = reachable
+      ? `Connected to ${record.alias} (${endpoint}, ${account}, ${record.auth?.type ?? 'agent'}, shell ${effectiveShell}; vault key protection: ${await vaultKeyMode(vault)})${via}`
+      : `Could not verify ${record.alias}${via}`
+    if (reachable !== true) return { ok: false, text: [header, renderRun(result)].join('\n') }
+
+    const facts = parseProbeFacts(result.stdout)
+    const sudo = parseSudoProbe(result.stdout)
+    const posix = shellKind(effectiveShell) === 'posix'
+    const forwarding = posix
+      ? parseSshdForwarding(result.stdout ?? '')
+      : { allowTcpForwarding: 'unknown', permitOpen: [], source: 'unknown' }
+    const lines = Object.entries(facts)
+      .filter(([key]) => !['sudo', 'allowtcpforwarding', 'permitopen', 'gatewayports'].includes(key))
+      .map(([key, value]) => `${key}: ${value}`)
+      .filter((line) => line.trim().length > 3)
+    const extra = []
+    if (sudo === 'nopasswd') extra.push(`sudo: ${t('sudo.probeNopasswd')}`)
+    else if (sudo === 'password') extra.push(`sudo: ${t('sudo.probePassword')}`)
+    else if (sudo === 'none') extra.push(`sudo: ${t('sudo.probeNone')}`)
+    if (forwarding.allowTcpForwarding !== 'unknown') {
+      const allowed = ['yes', 'all', 'local'].includes(forwarding.allowTcpForwarding)
+      const permit = Array.isArray(forwarding.permitOpen) && forwarding.permitOpen.length > 0
+        && !(forwarding.permitOpen.length === 1 && forwarding.permitOpen[0] === 'any')
+        ? `, permitopen=${forwarding.permitOpen.join(',')}`
+        : ''
+      extra.push(`forwarding: ${allowed ? t('probe.forwardingOn') : t('probe.forwardingOff')} `
+        + `(allowtcpforwarding=${forwarding.allowTcpForwarding}${permit})`)
+    } else if (posix) {
+      extra.push(t('probe.sshdUnavailable'))
+    }
+    // 写回主机元数据：ssh_run 的 sudo 自动模式与 ssh_tunnel 的预检都读这份结论，
+    // 省掉每次调用前的重复探测。
+    await vault.patch(record.alias, {
+      probe: {
+        at: new Date().toISOString(),
+        os: facts.os,
+        kernel: facts.kernel,
+        shell: effectiveShell,
+        sudo,
+        forwarding: {
+          allowTcpForwarding: forwarding.allowTcpForwarding,
+          permitOpen: forwarding.permitOpen,
+          source: forwarding.source,
+        },
+        tools: String(facts.tools ?? '').split(/\s+/).filter((item) => item.length > 0),
+        disk: facts.disk,
+        mem: facts.mem,
+      },
+    })
+    return { ok: true, text: [header, ...lines, ...extra, t('probe.metaSaved', { alias: record.alias })].join('\n') }
+  }
+
   ctx.effect(() => ctx.tools.register(registerTool({
     name: 'ssh_probe',
     terminal: true,
-    presentCall: (args) => terminalCall(`ssh_probe ${args.host}`, args.host),
+    presentCall: (args) => terminalCall(`ssh_probe ${args.host ?? args.hosts?.join(', ') ?? args.tag}`, args.host),
     presentResult: (_args, result) => terminalResult(result),
-    description: 'Check that a saved SSH host is reachable and report what the remote system is. '
+    description: 'Choose exactly one of host, hosts or tag. Check each saved SSH host is reachable and report what the remote system is. '
       + 'It adapts to the host record\'s shell, so it works for both Linux and Windows targets. '
       + 'Use it before the first real command on a host, or when a command fails in a way that suggests connectivity or authentication problems. '
       + 'On POSIX targets it also records sudo capability, the sshd forwarding policy, common tools and disk/memory into the host '
@@ -2121,6 +2227,7 @@ export function apply(ctx, config = {}) {
       type: 'object',
       additionalProperties: false,
       properties: {
+        ...batchFields,
         host: {
           type: 'string',
           description: 'Alias of a host saved in the SSH vault.',
@@ -2139,80 +2246,12 @@ export function apply(ctx, config = {}) {
             + 'Defaults to the first declared one.',
         },
       },
-      required: ['host'],
     },
-    execute: async (args, exec) => {
-      const record = await requireHost(args.host)
-      const effectiveShell = pickShell(record.shell, args.shell)
-      const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
-      const result = await withHostLock(record.alias, () => audit.track('ssh_probe', record.alias, 'probe', exec.agent?.id, () => runRemote({
-        ...connection,
-        command: buildFullProbeScript(effectiveShell),
-        onData: exec.preview,
-        shell: args.shell,
-        signal: exec.signal,
-      })))
-      if (result.aborted) throw new Error(t('err.probeCancelled', { output: renderRun(result) }))
-      const reachable = result.exitCode === 0 && !result.timedOut
-      const endpoint = revealByDefault ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`
-      const account = revealByDefault ? record.username : maskUser(record.username)
-      const route = connection.record[jumpRoute]?.hops.map((hop) => hop.record.alias).reverse()
-      const via = route?.length ? `\nRoute: ${[...route, record.alias].join(' → ')}` : ''
-      const header = reachable
-        ? `Connected to ${record.alias} (${endpoint}, ${account}, ${record.auth?.type ?? 'agent'}, shell ${effectiveShell}; vault key protection: ${await vaultKeyMode(vault)})${via}`
-        : `Could not verify ${record.alias}${via}`
-      if (reachable !== true) return [header, renderRun(result)].join('\n')
-
-      const facts = parseProbeFacts(result.stdout)
-      const sudo = parseSudoProbe(result.stdout)
-      const posix = shellKind(effectiveShell) === 'posix'
-      const forwarding = posix
-        ? parseSshdForwarding(result.stdout ?? '')
-        : { allowTcpForwarding: 'unknown', permitOpen: [], source: 'unknown' }
-      const lines = Object.entries(facts)
-        .filter(([key]) => !['sudo', 'allowtcpforwarding', 'permitopen', 'gatewayports'].includes(key))
-        .map(([key, value]) => `${key}: ${value}`)
-        .filter((line) => line.trim().length > 3)
-      const extra = []
-      if (sudo === 'nopasswd') extra.push(`sudo: ${t('sudo.probeNopasswd')}`)
-      else if (sudo === 'password') extra.push(`sudo: ${t('sudo.probePassword')}`)
-      else if (sudo === 'none') extra.push(`sudo: ${t('sudo.probeNone')}`)
-      if (forwarding.allowTcpForwarding !== 'unknown') {
-        const allowed = ['yes', 'all', 'local'].includes(forwarding.allowTcpForwarding)
-        const permit = Array.isArray(forwarding.permitOpen) && forwarding.permitOpen.length > 0
-          && !(forwarding.permitOpen.length === 1 && forwarding.permitOpen[0] === 'any')
-          ? `, permitopen=${forwarding.permitOpen.join(',')}`
-          : ''
-        extra.push(`forwarding: ${allowed ? t('probe.forwardingOn') : t('probe.forwardingOff')} `
-          + `(allowtcpforwarding=${forwarding.allowTcpForwarding}${permit})`)
-      } else if (posix) {
-        extra.push(t('probe.sshdUnavailable'))
-      }
-      // 写回主机元数据：ssh_run 的 sudo 自动模式与 ssh_tunnel 的预检都读这份结论，
-      // 省掉每次调用前的重复探测。
-      await vault.patch(record.alias, {
-        probe: {
-          at: new Date().toISOString(),
-          os: facts.os,
-          kernel: facts.kernel,
-          shell: effectiveShell,
-          sudo,
-          forwarding: {
-            allowTcpForwarding: forwarding.allowTcpForwarding,
-            permitOpen: forwarding.permitOpen,
-            source: forwarding.source,
-          },
-          tools: String(facts.tools ?? '').split(/\s+/).filter((item) => item.length > 0),
-          disk: facts.disk,
-          mem: facts.mem,
-        },
-      })
-      return [header, ...lines, ...extra, t('probe.metaSaved', { alias: record.alias })].join('\n')
-    },
+    execute: (args, exec) => runSelected(args, exec, probeOne),
   })))
 
   const savedTunnels = new Map()
-  const tunnelTool = registerTool({
+  const tunnelSpec = {
     name: 'ssh_tunnel',
     terminal: true,
     presentCall: (args) => terminalCall(`ssh_tunnel ${args.action}${typeof args.host === 'string' ? ` ${args.host}` : ''}`, args.host),
@@ -2228,8 +2267,8 @@ export function apply(ctx, config = {}) {
       properties: {
         action: {
           type: 'string',
-          enum: ['start', 'list', 'stop'],
-          description: 'start opens forwards; list reports running tunnels; stop closes the tunnel with the given id.',
+          enum: ['start', 'list', 'stop', 'resume'],
+          description: 'start opens forwards. list includes imported paused definitions. resume activates a paused id with persistence. The id stays the same on resume and reload. stop closes or removes by id.',
         },
         host: {
           type: 'string',
@@ -2244,7 +2283,7 @@ export function apply(ctx, config = {}) {
         persist: { type: 'boolean', description: 'Save a successfully started tunnel for automatic restart. Stop removes the saved definition.' },
         id: {
           type: 'string',
-          description: 'Tunnel id returned by start, required for stop.',
+          description: 'Tunnel id from list, required for stop or resume.',
         },
         bindAddress: {
           type: 'string',
@@ -2270,6 +2309,10 @@ export function apply(ctx, config = {}) {
           if (saved.error) tunnels.push({ id, status: 'restore-failed', label: saved.alias, forwards: saved.forwards,
             localUrls: [], pid: null, lastError: saved.error, reconnects: 0, uptimeSec: 0 })
         }
+        for (const saved of await vault.listTunnels({ paused: true })) {
+          tunnels.push({ id: saved.id, label: saved.alias, status: 'paused', forwards: saved.forwards,
+            localUrls: [], pid: null, reconnects: 0, uptimeSec: 0 })
+        }
         if (tunnels.length === 0) return t('tunnel.none')
         return tunnels.map((item) => {
           const urls = item.localUrls.length > 0 ? `  ${item.localUrls.join(' ')}` : ''
@@ -2278,12 +2321,18 @@ export function apply(ctx, config = {}) {
           return `- ${item.id}  [${item.status}]  ${item.label}  ${item.forwards.join(', ')}${pid}${urls}  uptime=${item.uptimeSec}s reconnects=${item.reconnects}${savedTunnels.has(item.id) ? ' persistent' : ''}${error}`
         }).join('\n')
       }
+      if (action === 'resume') {
+        const paused = (await vault.listTunnels({ paused: true })).find((item) => item.id === args.id)
+        if (!paused) throw new Error('Choose a paused tunnel id from list.')
+        args = { ...paused, action: 'start', host: paused.alias, persist: true }
+        exec = { ...exec, resumeId: paused.id }
+      }
       if (action === 'stop') {
         if (typeof args.id !== 'string' || args.id.trim().length === 0) {
           throw new Error('id is required when action=stop.')
         }
         const id = args.id.trim()
-        const saved = savedTunnels.get(id)
+        const saved = savedTunnels.get(id) ?? (await vault.listTunnels({ paused: true })).find((item) => item.id === id)
         if (saved) {
           await vault.saveTunnel(null, saved.id)
           savedTunnels.delete(id)
@@ -2294,7 +2343,7 @@ export function apply(ctx, config = {}) {
           : `${args.id} — not found. Use action=list to see running tunnel ids.`
       }
 
-      if (action !== 'start') throw new Error('Unknown tunnel action.')
+      if (args.action !== 'start') throw new Error('Unknown tunnel action.')
       const record = await requireHost(args.host)
       const forwards = Array.isArray(args.forwards)
         ? args.forwards
@@ -2339,9 +2388,11 @@ export function apply(ctx, config = {}) {
       notes.push(...checkForwards(forwards, policy))
       exec.signal?.throwIfAborted()
       if (vault.locked) throw new Error(t('vault.masterPasswordMissing'))
+      const persistentId = exec.restore?.id ?? exec.resumeId ?? (args.persist === true ? crypto.randomUUID() : undefined)
       let started
       try {
         started = await tunnelManager.start({
+          persistentId,
           ...connection,
           forwards,
           label: record.alias,
@@ -2357,7 +2408,7 @@ export function apply(ctx, config = {}) {
         throw new Error('Tunnel startup cancelled.')
       }
       if (args.persist === true || exec.restore) {
-        const saved = exec.restore ?? { id: crypto.randomUUID(), alias: record.alias, forwards, bindAddress: args.bindAddress, shell: args.shell }
+        const saved = exec.restore ?? { id: persistentId, alias: record.alias, forwards, bindAddress: args.bindAddress, shell: args.shell }
         try {
           if (!exec.restore) await vault.saveTunnel(saved, saved.id)
           savedTunnels.set(started.id, saved)
@@ -2371,6 +2422,20 @@ export function apply(ctx, config = {}) {
         ...started.localUrls.map((url) => `  ${url}`),
         ...notes,
       ].join('\n')
+    },
+  }
+  const tunnelTool = registerTool({
+    ...tunnelSpec,
+    execute: async (args, exec) => {
+      if (!['start', 'resume', 'stop'].includes(args.action)) return tunnelSpec.execute(args, exec)
+      const alias = args.action === 'start' ? args.host
+        : savedTunnels.get(args.id)?.alias ?? tunnelManager.list().find((item) => item.id === args.id)?.label
+          ?? (await vault.listTunnels({ paused: true })).find((item) => item.id === args.id)?.alias
+      const result = await audit.track('ssh_tunnel', typeof alias === 'string' ? alias : undefined, exec.restore ? 'restore' : args.action, exec.agent?.id, async () => {
+        const text = await tunnelSpec.execute(args, exec)
+        return { text, exitCode: args.action === 'stop' && text.includes('not found.') ? 1 : 0 }
+      })
+      return result.text
     },
   })
   ctx.effect(() => ctx.tools.register(tunnelTool))
@@ -2498,11 +2563,13 @@ export function apply(ctx, config = {}) {
     const api = createVaultApi({
       vault,
       vaultDir,
+      audit,
       identity,
       manageKey,
-      terminal: config.localTerminal === true ? async (alias) => {
+      terminal: config.localTerminal === true ? async (alias, interactiveAuth) => {
         const record = await requireHost(alias)
-        return openTerminal(await connectionFor(record, 0))
+        const connection = await connectionFor(record, 0, undefined, undefined, interactiveAuth)
+        return openTerminal({ ...connection, interactiveAuth })
       } : undefined,
       onUnlock: restoreSaved,
       progress: (body) => live.read(body),

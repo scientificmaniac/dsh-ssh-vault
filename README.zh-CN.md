@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.5.1-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-690%20cases-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.6.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/test-932%20cases-brightgreen.svg)](test)
 
 </div>
 
@@ -20,7 +20,7 @@
 
 **仅支持 Windows。** 保险库数据密钥由 Windows DPAPI 保护，`SSH_ASKPASS` 辅助程序是 Windows 的 `.cmd` 包装器；插件声明了 `os: ["win32"]`，在其它平台上直接拒绝启动，而不是把密钥退化成明文。
 
-三个能力合在一个插件里：
+## 功能概览
 
 - **模型面向的工具** —— `ssh_hosts`、`ssh_run`、`ssh_transfer`、`ssh_probe` / `ssh_tunnel`，让智能体按别名操作远端主机；另有 `ftp_sites` 与 `ftp` 管理并操作 FTP / FTPS / SFTP 站点。
 - **设置界面** —— 在「设置 → SSH 连接」里增删改主机、测试连通性。口令经 HTTP body 提交，不进入会话日志。
@@ -77,7 +77,7 @@ dsh plugin --profile desktop list
 ## 快速开始
 
 1. **安装并重启 DSH。**
-2. 打开 **设置 → SSH 连接**，点「添加连接」，填别名、地址、端口、账号，选择口令或私钥认证。
+2. 打开 **设置 → SSH 连接**，点「添加连接」，填别名、地址、端口、账号，选择口令、私钥或 SSH Agent 认证。使用证书时，在私钥下方填写配套用户证书路径。开启 `localTerminal: true` 后可用「手动验证（OTP）」在独立窗口输入验证码。
    卡片上的圆点会自动体检：灰=未检测、黄=检测中、绿=连通、红=不通。
 3. 在对话里说一句话，例如：
 
@@ -95,10 +95,10 @@ dsh plugin --profile desktop list
 
 | 工具 | 用途 | 典型说法 |
 | --- | --- | --- |
-| `ssh_hosts` | 管理保险库（list / show / add / update / remove） | 「有哪些主机」「改一下 kali 的备注」 |
+| `ssh_hosts` | 管理保险库（list / show / add / update / remove / known / scan / trust / forget / audit） | 「有哪些主机」「改一下 kali 的备注」 |
 | `ssh_run` | 在主机上执行命令，返回 stdout 与 stderr | 「在 kali 上看看磁盘占用」 |
-| `ssh_transfer` | 上传或下载文件（scp），可选 sudo 读写 | 「把这个文件传到 kali 的 /tmp」 |
-| `ssh_probe` | 连接自检，回读系统与能力信息并写入主机元数据 | 「kali 还连得上吗」 |
+| `ssh_transfer` | 单机或按列表、标签批量上传下载 | 「把这份配置发到 lab 标签的主机，逐台校验」 |
+| `ssh_probe` | 按别名、列表或标签探测主机，逐台保存能力信息 | 「检查标签 lab 的所有主机」 |
 | `ssh_tunnel` | 维护本地、反向和动态转发 | 「把 kali 的 8787 映射到本地 18787」 |
 | `ftp_sites` | 管理 FTP / FTPS / SFTP 站点（list / show / add / update / remove） | 「加个 FTP 站点，匿名登录 ftp.example.com」 |
 | `ftp` | 在站点上列举、上传、下载、删除、改名、改权限 | 「把 dnf.log 传到那个 FTP 的 pub 目录」 |
@@ -119,11 +119,29 @@ dsh plugin --profile desktop list
 
 ### 新功能速查
 
-- `ssh_run` 用 `host`、`hosts` 或 `tag` 选择目标，批量前台执行最多 64 台，`concurrency` 默认 4，最大 8。主机的 `jump` 填跳板别名，最多 8 跳。设置页可搜索主机、预览导入 OpenSSH 的普通 Host 条目。
-- `ssh_tunnel` 启动时可传 `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]`，依次为本地、SOCKS、反向转发。`persist: true` 在重新加载或解锁后恢复，停止会删除定义。反向端口的实际监听范围受 [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) 影响。
-- `ssh_transfer` 单文件用 `verify: true` 比较 SHA256，支持 POSIX 和 PowerShell。`resume: true` 用于非 sudo 的单文件续传，请指定确切文件名并确认来源未变。续传不会自动校验。`ftp` 下载可指定 `expected_sha256`。两种工具均支持 `limit_kbps` 和 `retries`（0–3）。
-- 设置页可生成密钥、确认部署公钥到 POSIX 主机并验证登录，原认证保持不变。`localTerminal: true` 启用独立 Windows 交互窗口，锁库后已打开的窗口仍需手动关闭。
-- `audit: true` 启用操作摘要，可用 `ssh_hosts` 的 `audit` 动作查询。新库可设置 `keyProtection: "passphrase"` 和正数 `idleLockMs`。加密备份仅含配置记录，请另存私钥和已信任指纹，导入不会恢复隧道。
+- `ssh_run`、`ssh_transfer` 和 `ssh_probe` 用 `host`、`hosts` 或 `tag` 选择目标，批量前台执行最多 64 台，`concurrency` 默认 4，最大 8。主机的 `jump` 填跳板别名，最多 8 跳。设置页可搜索主机、预览导入 OpenSSH 的普通 Host 条目。
+- `ssh_tunnel` 启动时可传 `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]`，依次为本地、SOCKS、反向转发。`persist: true` 的隧道在插件重新加载或解锁后自动恢复，停止会删除定义；普通隧道不跨重载保存。反向端口的实际监听范围受 [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) 影响。新建、暂停、恢复、重载和停止沿用同一个持久 ID；从备份导入另一个保险库时会分配新 ID，请先 `list`。恢复后的暂停 ID 可直接用于 `resume` 和 `stop`。
+- `ssh_transfer` 支持批量上传和下载，每台主机独立汇报结果。批量上传共用一个本地源；批量下载要为各主机分开路径，例如 `{"tag":"lab","direction":"download","remote":"/tmp/app.log","local":"logs/{host}/app.log","verify":true}`。遇到同名冲突会在开始前拒绝整批。批量仅限前台。
+- 单文件续传 `resume: true` 默认先只读核对已有前缀，再在完成后做整文件 SHA-256 校验。已有前缀损坏，或下载目标大于源文件时，插件会在写入前拒绝。请使用确切文件名；续传不支持 sudo，目标也须能运行校验命令。下载进度显示平均速度，已知总大小时还显示百分比与预计剩余时间；上传只报告源字节/已发送进度，不提供连续的远端百分比或 ETA。`expected_bytes` 只是总长度估计，用于进度，不是完整性验收；SSH 校验续传下载会自动取得总长。`ftp` 单文件下载可传 `expected_sha256`。
+- 设置页可生成密钥、确认部署公钥到 POSIX 主机并验证登录，原认证保持不变。此版本起新生成并登记在库内的密钥绑定主机账号，重启后仍可部署，也可在确认后轮换或撤销（见下文「管理 POSIX 主机的登录密钥」）。早期未登记的私钥仍可按路径使用。`localTerminal: true` 启用独立 Windows 交互窗口，锁库后已打开的窗口仍需手动关闭。
+- 在「操作审计」可开启或关闭记录、按完整别名查询最近 50 条匹配事件并导出这些结果。日志只记工具、别名、操作者、动作、耗时和结果等元数据，不记命令输出、口令或密钥内容。覆盖命令、探测、传输、站点操作、隧道启动/重载/恢复/停止，以及设置页密钥管理、备份恢复、改密等操作。首次默认取插件 `audit` 配置，设置页的选择保存在库内 `audit/settings.json`。关闭期间不记新事件，已有日志文件保留；停用期间设置页和 `ssh_hosts` 查询不返回历史，重新开启后可读取。新库可设置 `keyProtection: "passphrase"` 和正数 `idleLockMs`。
+- 「导出 SSH 配置」需确认。导出的是含明文地址、账号、端口、跳板和连接参数的 OpenSSH `Host` 条目，不含口令、密钥路径、证书、指纹或任意扩展选项，不是开箱即用的完整客户端配置。请单独配置认证与信任，并让跳板别名对应导出的主机。
+- SSH 主机和 SFTP 站点选择私钥认证后，可填 `certificatePath` 指向配套 OpenSSH 用户证书，例如 `C:\keys\id_ed25519-cert.pub`。留空清除显式证书。插件交给 OpenSSH 选择凭据，未限制为只能用证书登录。
+- 开启 `localTerminal: true` 后，选择「手动验证（OTP）」即可在目标主机的 OpenSSH 窗口逐次输入口令、私钥口令或验证码。此模式跳过目标主机保存的口令。跳板、后台任务、自动探测和模型工具仍使用原认证方式。
+
+### 迁移与修改主口令
+
+1. 在设置页「加密备份与恢复」输入独立备份口令（至少 12 个字符）。默认 v1 包只含配置记录，包括已保存的口令。迁移时可勾选「完整备份」并再次确认，v2 包会加入库内 `keys/` 的密钥文件、库内 `known_hosts` 与持久隧道。最多 512 个密钥文件，文件合计上限 8 MiB，拒绝链接。库外文件、自定义指纹文件及外部凭据需另行迁移。
+2. 在空库导入自己的可信备份。别名、密钥文件重名或指纹文件内容冲突会中止导入。库内路径会改为目标目录。主机列表可能触发连接测试。隧道默认暂停，用 `ssh_tunnel` 的 `list` 查 ID，再用 `action: "resume"` 和 `id` 重新启用持久转发，或用 `stop` 删除。暂停、恢复、重载和停止共用同一持久 ID。
+3. 主口令库解锁后可输入旧口令并两次输入新口令。改密会用新口令重新保护同一数据密钥，更新 `key.json`。其他实例下次读库需要重新解锁。请先升级全部实例，旧版无法读取改密后的密钥文件。若配置过 `masterPassword`，需同步更新。旧密钥文件和旧备份仍须妥善保管。
+
+### 管理 POSIX 主机的登录密钥
+
+在「指纹与密钥」中选择已有密钥或生成新密钥。此版本起，生成记录与主机账号绑定，重启后仍可部署，完整备份可携带。更改地址、端口、账号或跳板会解除绑定。早期版本的未登记密钥仍可通过私钥路径使用。
+
+轮换时先选新密钥、输入其保护口令，再选要替换的旧指纹。插件先部署并验证新密钥登录，再通过新连接精确移除旧条目。使用旧密钥登录时会先保存新认证，使用口令登录时保留原认证。若新登录失败，旧授权保留，新公钥可能已写入。单独撤销要求先切到可用的口令登录。只移除带插件标记且唯一匹配的行，拒绝修改有歧义的条目。本地私钥始终保留。
+
+密钥管理仅支持 POSIX 目标，且只管理本版本起生成并登记的库内密钥。2026-12-26 的自动化验证使用隔离保险库和测试授权记录，未改写真实服务器的 `authorized_keys`。首次轮换或撤销前，请保留独立可用的备用登录方式。
 
 **在哪里看到效果：** `ssh_run` / `ssh_probe` / `ssh_transfer` / `ssh_tunnel` 与 `ftp` 的调用会渲染成**终端卡片**——标题栏是「主机 · 命令」加一个状态点，下方是可滚动的等宽输出区。状态点：蓝=运行中、灰=成功、红=失败（含非零退出码）。
 
@@ -272,8 +290,8 @@ flowchart TB
 三条约束贯穿整条链路：
 
 1. **口令从不出现在命令行**——本地 ssh 经 `SSH_ASKPASS` 取口令；远端 sudo 经 stdin 预置缓存
-2. **磁盘上只有密文**——AES-256-GCM 加密，数据密钥由 Windows DPAPI 保护（也可以选择由主口令经 scrypt 派生）
-3. **不碰用户的 `~/.ssh`**——`known_hosts` 固定指向保险库目录，并启用 `HashKnownHosts`
+2. **主机与站点记录加密存储**。`vault.json` 使用 AES-256-GCM。私钥文件、主机指纹、输出文件和日志单独存放。
+3. **主机指纹默认保存在库内**。可通过 `knownHostsFile` 更改位置。
 
 ## 配置
 
@@ -284,7 +302,7 @@ flowchart TB
 | 项 | 说明 |
 | --- | --- |
 | 保险库目录 | 默认 `$DSH_HOME/ssh-vault`；`DSH_HOME` 由 DSH 决定 |
-| 密钥保护方式 | `dpapi`（Windows DPAPI，默认）或 `passphrase`（scrypt 派生，磁盘上不保存密钥材料）。`file` 会把密钥以明文保存，只能显式选择，且不会被当作回退 |
+| 密钥保护方式 | `dpapi`（Windows DPAPI，默认）或 `passphrase`（scrypt 派生，改密后保存受保护的数据密钥）。`file` 会把密钥以明文保存，只能显式选择，且不会被当作回退 |
 | 超时 | `ssh_run` 默认 120 秒，可调，上限 30 分钟；`/hosts` 内的命令固定 120 秒 |
 | 连通性体检 | 设置页与 `/hosts` 用 15 秒探测超时；后台每 5 分钟刷新缓存 |
 | 诊断日志 | **默认关闭**。开启后（设置页底部「错误日志」卡片，或配置 `logging: true`）把工具与设置接口的报错写进 `<保险库目录>/logs/diagnostics.log`：带来源与堆栈、超过 512 KiB 轮转为 `.1`、形如 `password=…` 的口令字段自动替换成 `***`。开关状态保存在同目录的 `diagnostics.json`，重启后保持。需要改位置或大小写 `logging: { enabled, dir, maxBytes }` |
@@ -300,9 +318,9 @@ flowchart TB
 | --- | --- |
 | `ssh_hosts` | `action` 必填（list / show / add / update / remove / known / scan / trust / forget / audit）；`reveal` 控制地址与账号是否脱敏 |
 | `ssh_run` | `host` / `hosts` / `tag` + `command` / `wait_for`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
-| `ssh_transfer` | `host`、`direction`、`local`、`remote` 必填；`recursive` 与 `flatten`（默认 `true`）可选 , `verify`, `resume`, `limit_kbps`, `retries` |
-| `ssh_probe` | `host` 必填；`timeoutMs`、`bindAddress` 可选 |
-| `ssh_tunnel` | `action`, `host`, `forwards`, `persist` |
+| `ssh_transfer` | `host` / `hosts` / `tag`, `direction`, `local`, `remote`, `concurrency`, `recursive`, `flatten`, `verify`, `resume`, `limit_kbps`, `retries`, `expected_bytes` |
+| `ssh_probe` | `host` / `hosts` / `tag`, `concurrency`, `timeoutMs`, `bindAddress`, `shell` |
+| `ssh_tunnel` | `action` (start / list / resume / stop), `host`, `forwards`, `persist`, `id` |
 | `ftp_sites` / `ftp` | FTP / FTPS / SFTP |
 
 前台卡片定时读取最近 16,384 个字符，模型在结束时收到结果。
@@ -334,7 +352,7 @@ flowchart TB
 | 路径 | 作用 |
 | --- | --- |
 | `/ssh-vault/list` | 主机和站点列表（地址账号脱敏，不含口令） |
-| `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `backup`, `restore`, `importConfig` |
+| `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `changePassword`, `backup`, `restore`, `importConfig`, `exportConfig`, `audit` |
 | `/ssh-vault/save` | 新增 / 更新 / 改名 |
 | `/ssh-vault/remove` | 删除 |
 | `/ssh-vault/test` | 连接自检 |
@@ -462,7 +480,7 @@ vmControl:
 - 设置页支持口令、私钥和 SSH Agent 认证。
 - **远端 shell 支持 bash / sh / cmd / powershell，且一台主机可声明多个。** 设置界面的「远程 shell」用逗号分隔，例如 `powershell,cmd`：同一个 Windows 主机既能用 PowerShell 跑结构化命令，也能用 cmd 跑只有 cmd 才认的老工具。每次调用用 `shell` 参数选择（`ssh_run` / `ssh_probe` / `ssh_transfer` / `ssh_tunnel` 都支持），省略时用第一个；显式指定未声明的 shell 会报错，不会静默换成别的。sudo 三态仅对 POSIX shell 生效；cmd / powershell 目标上 `sudo: true` 会直接报错而不是静默降级
 - **sudo 的形态由目标状态决定，不是一种风格。** `wrap` 要求 `sudo -n` 本来就通（root 或 NOPASSWD）；需要口令时走 `script`，因此保险库里必须有该账号的 sudo 口令（`sudoPassword`，缺省复用登录口令）。`sudo: true` 的自动选择会参考 `ssh_probe` 最近一次的探测结论
-- **cmd 目标的命令行不能含非 ASCII 字符。** ssh 传来的命令行由 cmd 按**系统代码页**解析，`chcp 65001` 只影响它之后的输出，命令行里的中文在解析阶段就已折成 `?`。需要中文请用 PowerShell 目标，或把载荷编码成 ASCII（PowerShell 的 `-EncodedCommand`）。PowerShell 目标上插件已固定输出编码为 UTF-8，中文可正常往返
+- **cmd 目标的命令行不能含非 ASCII 字符。** ssh 传来的命令行由 cmd 按**系统代码页**解析，`chcp 65001` 只影响它之后的输出，命令行里的中文在解析阶段就已折成 `?`。需要中文请用 PowerShell 目标，或把载荷编码成 ASCII（PowerShell 的 `-EncodedCommand`）。PowerShell 目标上插件已固定输出编码为 UTF-8，中文可正常往返。反过来，`cmd` 原生命令的中文输出也受目标当前 OEM 代码页限制：在 CP437 主机上直接输出中文可能只收到 `????`；需要可靠中文或结构化输出时请选 PowerShell 目标，或在 cmd 中经 ASCII 编码的载荷调用 PowerShell。
 - **cmd 目标统一用 `cmd.exe /Q /D /C <script>`。** 不带 `/C` 的 cmd 会进交互模式，Windows banner 与 `DESKTOP-xxx C:\...>` 提示符会混进 stdout；`/D` 关 AutoRun、`/Q` 关回显
 
 ### 并发
@@ -474,7 +492,7 @@ vmControl:
   `ControlMaster` / `ControlPersist`：`-G` 会照常回显这些配置项，但真正建连时报
   `getsockname failed: Not a socket`。所以每次调用都要重新握手；同一主机的串行化队列正是为此而设。
   确实需要连接复用，只能改用 WSL 里带 Unix domain socket 的 Linux ssh 客户端
-- **保险库没有跨进程锁。** 两个 DSH 实例（不同 profile 指向同一保险库目录）同时写入时，后者覆盖前者
+- 保险库使用本机跨进程目录锁。同目录的新版实例会串行读写加密记录，等待上限 15 秒，可回收已退出进程的锁。仅适用于本地磁盘。并发编辑同一条记录仍可能以最后保存的内容为准。
 - 同一 profile 内多个会话的写入串行化到事件循环，但仍不建议高频并发修改同一主机
 
 ### 账户锁定
@@ -491,15 +509,20 @@ Windows OpenSSH 对**已锁定**的账户是直接断开连接，而不是回 `P
 
 ### FTP / FTPS / SFTP
 
-- **依赖系统 `curl`。** FTP 与 FTPS 的每次调用都是一次 `curl -K -`。Windows 10 起 curl 是系统组件，正常情况下无需安装；被裁掉 curl 的环境里 FTP/FTPS 会直接报找不到可执行文件，此时改用 `sftp` 协议的站点（走 OpenSSH 客户端）。插件不声明这条依赖，也不会自动下载 curl。
+- FTP 和 FTPS 默认调用系统 `curl`。可通过插件配置 `curlExecutable` 指定可信的本机绝对路径，例如 `C:\Tools\curl\bin\curl.exe`。该程序会经 stdin 收到凭据，插件不会代为下载或自动替换。
 - **FTP 没有递归传输。** 协议本身只认单文件 `RETR`/`STOR`，`recursive` 因此只在 `sftp` 站点上生效；其余协议提前拒绝，不会假装传完。需要整目录时可先在本地打包再上传。
 - `create_dirs` 支持 FTP、FTPS 和 SFTP 上传。
 - **绝对路径靠一条 `CWD /` 指令兜底。** curl 的 FTP URL 把 `/a/b` 当成**相对登录目录**的路径，而用户和模型说的 `/pub` 是从服务器根算起的。插件在每次调用前先用 `--quote "CWD /"` 把基准点挪到根，URL 与 `DELE`/`MKD` 指令里的绝对路径才与直觉一致。少了这一行，绝对路径会 550（`curl: (9) Server denied you to change to the given directory`）。
-- **FTPS 需要服务器允许 TLS 会话不复用。** vsftpd 默认 `require_ssl_reuse=YES`，而 curl 的 Schannel（Windows）后端不做 TLS 会话复用，于是数据通道会被服务器以 `522 SSL connection failed; session reuse required` 拒绝。这是服务端配置问题：在 `vsftpd.conf` 里设 `require_ssl_reuse=NO`。同样的服务端在 Linux 上用 OpenSSL 后端的 curl 通常不需要改。
+- FTPS 若报告 `522 SSL connection failed; session reuse required`，可指定支持 TLS 会话复用的 OpenSSL 版 curl，再测试列目录和传输。请保留证书校验。
 - **`chmod` 依赖服务器实现。** 走 `SITE CHMOD`；不少服务器（尤其 Windows 上的 IIS FTP 与部分 NAS 固件）不认这个指令，会返回 `500`/`502`。这是服务器能力问题，不是路径问题。
 - **列举的格式由服务器决定。** `list` 默认要长格式（`LIST`），输出列数与时间格式随服务器而变；`list_long: false` 可退到纯文件名列表。
 - **没有站点级并发锁。** 同一个站点上多个调用会并发连上去（与 SSH 主机按别名排队不同）：FTP 站点普遍允许多连接，但被动端口段紧张的小型服务器上并发大文件传输可能被拒；批量传输本身是串行的。
 - **明文 FTP 的信任边界与 SSH 不同。** `ftp://` 的口令和内容都明文过网，`ftp_sites` 在保存时会提示；`ftps` 的证书校验默认开启，`insecure: true` 才会关闭（保存时也会再提示一次风险）。
+
+### 传输校验与续传
+
+- POSIX 目标需要 `sha256sum`，校验下载前缀还需要 `head -c`。Windows 使用 PowerShell 和 .NET。`cmd` 目标通过 ASCII 编码命令调用 `powershell.exe`，不改变普通 cmd 命令的代码页限制。仅允许 SFTP 的目标无法执行校验命令。
+- 默认校验续传会拒绝损坏前缀和大于源的目标。同长同内容时跳过数据复制。校验与写入之间请勿并发修改文件。显式 `verify: false` 会直接走 `reput` 或 `reget`，同长上传可能被客户端拒绝，较短的损坏文件可能续接后报告成功。`expected_bytes` 仅用于进度估算，不能替代校验。
 
 ### 输出与超时
 

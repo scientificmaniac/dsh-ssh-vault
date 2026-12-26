@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createHash } from 'node:crypto'
+import { resetFilePermissions } from '../lib/key-acl.js'
+import { Vault } from '../lib/vault.js'
 import { apply } from '../index.js'
 
 const { Server, utils } = createRequire(import.meta.url)('ssh2')
@@ -22,6 +24,9 @@ let forwarded = false
 let reverse = false
 let remote = Buffer.from('abc')
 let firstOffset
+const authorized = new Map()
+const tempKeys = []
+let allowKey = true
 async function listen(server) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -38,7 +43,11 @@ function server(user) {
     client.on('authentication', (ctx) => {
       debug('auth', ctx.method, ctx.username)
       if (ctx.method === 'password' && ctx.username === user && ctx.password === user + '-secret') ctx.accept()
-      else ctx.reject(['password'])
+      else if (allowKey && user === 'target' && ctx.username === user && ctx.method === 'publickey') {
+        const key = authorized.get(ctx.key.data.toString('base64'))
+        if (key && (!ctx.signature || key.verify(ctx.blob, ctx.signature, ctx.hashAlgo) === true)) ctx.accept()
+        else ctx.reject(['publickey', 'password'])
+      } else ctx.reject(['publickey', 'password'])
     })
     client.on('tcpip', (accept, reject, info) => {
       debug('forward', info)
@@ -58,14 +67,24 @@ function server(user) {
     client.on('session', (accept) => {
       const session = accept()
       session.on('exec', (open, reject, { command }) => {
-        debug('exec')
+        debug('exec', command)
         assert.ok(!command.includes('test-script'))
         const stream = open()
         let script = ''
         stream.on('data', (chunk) => { script += chunk })
         stream.on('end', async () => {
           debug('end')
-          if (script.includes('sha256sum')) stream.write(createHash('sha256').update(remote).digest('hex') + '  -\n')
+          if (script.includes('.dsh-key-lock')) {
+            // Only interpret the generated key marker. Never execute client commands.
+            const match = /ssh-ed25519 ([a-zA-Z0-9+/=]+) dsh-ssh-vault/.exec(script)
+            assert.ok(match)
+            if (script.includes('awk -v target=')) authorized.delete(match[1])
+            else authorized.set(match[1], utils.parseKey(match[0]))
+          } else if (script.includes('DSH-FILE')) {
+            const prefix = /head -c (\d+)/.exec(script)
+            const hash = createHash('sha256').update(prefix ? remote.subarray(0, Number(prefix[1])) : remote).digest('hex')
+            stream.write(`DSH-FILE ${remote.length} ${hash}\n`)
+          } else if (script.includes('sha256sum')) stream.write(createHash('sha256').update(remote).digest('hex') + '  -\n')
           else if (script.includes('sshd -T')) stream.write('allowtcpforwarding yes\ngatewayports no\n')
           else {
             stream.write('live-' + user + '\n')
@@ -78,7 +97,11 @@ function server(user) {
       })
       session.on('sftp', (open) => {
         const sftp = open()
-        sftp.on('end', () => sftp.end())
+        // scp requires an exit status for the subsystem, which ssh2's SFTP.end() omits.
+        sftp.on('end', () => {
+          if (sftp.outgoing.state === 'open') sftp._protocol.exitStatus(sftp.outgoing.id, 0)
+          sftp.end()
+        })
         const attrs = () => ({ mode: 0o100644, size: remote.length, atime: 0, mtime: 0, uid: 1, gid: 1 })
         sftp.on('REALPATH', (id) => sftp.name(id, [{ filename: '/', longname: '/', attrs: {} }]))
         for (const op of ['LSTAT', 'FSTAT', 'STAT']) sftp.on(op, (id) => sftp.attrs(id, attrs()))
@@ -137,20 +160,32 @@ try {
   console.log('ok: isolated jump credentials, strict trust, foreground progress')
   const batch = await call('ssh_run', { tag: 'demo', command: 'test-script' })
   assert.match(batch, /2\/2 succeeded/)
+  assert.match(await call('ssh_probe', { tag: 'demo', concurrency: 2 }), /2\/2 succeeded/)
+  assert.match(await call('ssh_probe', { hosts: ['target', 'missing', 'target'] }), /1\/2 succeeded/)
   const audit = await hosts({ action: 'audit' })
   assert.match(audit, /"exitCode":0/)
   assert.doesNotMatch(audit, /test-script|secret|127\.0\.0\.1/)
   console.log('ok: batch and metadata audit')
   const local = join(dir, 'file.bin')
-  const transfer = (direction) => call('ssh_transfer', { host: 'target', direction, local, remote: '/file.bin', resume: true, verify: true, limit_kbps: 800 })
+  const transfer = (direction) => call('ssh_transfer', { host: 'target', direction, local, remote: '/file.bin', resume: true, limit_kbps: 800 })
   await writeFile(local, 'abcdefgh')
   assert.match(await transfer('upload'), /SHA-256 verified/)
   assert.equal(firstOffset, 3)
+  assert.match(await transfer('upload'), /already matches/)
+  remote = Buffer.from('bad')
+  assert.match(await transfer('upload'), /SHA-256 mismatch/)
+  assert.equal(remote.toString(), 'bad')
+  remote = Buffer.from('abcdefgh')
   await writeFile(local, 'ab')
   assert.match(await transfer('download'), /SHA-256 verified/)
   assert.equal(await readFile(local, 'utf8'), 'abcdefgh')
+  const batchCopy = await call('ssh_transfer', { hosts: ['target', 'missing', 'jump'], direction: 'download',
+    local: join(dir, '{host}', 'result.bin'), remote: '/file.bin', verify: true })
+  assert.match(batchCopy, /2\/3 succeeded/)
+  for (const alias of ['jump', 'target']) assert.equal(await readFile(join(dir, alias, 'result.bin'), 'utf8'), 'abcdefgh')
   await writeFile(local, 'zz')
   assert.match(await transfer('download'), /SHA-256 mismatch/)
+  assert.equal(await readFile(local, 'utf8'), 'zz')
   console.log('ok: SFTP reput/reget and SHA-256 mismatch through jump')
   const slot = createServer()
   slot.listen(0, '127.0.0.1')
@@ -167,7 +202,8 @@ try {
   const [reply] = await once(socks, 'data')
   socks.destroy()
   assert.deepEqual([...reply], [5, 0])
-  assert.match(await tunnel({ action: 'list' }), /persistent/)
+  const [persistent] = await new Vault({ dir, keyProtection: 'file' }).listTunnels()
+  assert.ok((await tunnel({ action: 'list' })).includes(persistent.id))
   console.log('ok: SOCKS5 handshake and remote forward')
   while (resources.length > 2) await resources.pop()()
   await delay(400)
@@ -181,11 +217,62 @@ try {
   }
   assert.match(list, /running.*persistent/)
   assert.ok(reverse)
-  await tunnel({ action: 'stop', id: 'tunnel-1' })
+  const source = new Vault({ dir, keyProtection: 'file' })
+  const backup = await source.backup('test-loopback-secret', { includeSecrets: true })
+  assert.ok(list.includes(persistent.id))
+  await tunnel({ action: 'stop', id: persistent.id })
+  assert.deepEqual(await source.listTunnels(), [])
+  for (const action of ['start', 'restore', 'stop']) assert.ok((await hosts({ action: 'audit', alias: 'target' })).includes(`"action":"${action}"`))
   assert.doesNotMatch(await tunnel({ action: 'list' }), /persistent/)
   console.log('ok: encrypted auto-restore after plugin reload and stop')
+  while (resources.length > 2) await resources.pop()()
+  const dest = join(dir, 'migrated')
+  const migrated = new Vault({ dir: dest, keyProtection: 'file' })
+  await migrated.restore(backup, 'test-loopback-secret')
+  reverse = false
+  apply(ctx, { vaultDir: dest, keyProtection: 'file', vmControl: false, sshConfigFile: 'none', connectTimeoutSec: 25, defaultTimeoutMs: 35000 })
+  const paused = await tunnel({ action: 'list' })
+  assert.match(paused, /\[paused\]/)
+  assert.equal(reverse, false)
+  const [item] = await migrated.listTunnels({ paused: true })
+  assert.match(await tunnel({ action: 'resume', id: item.id }), /socks5:/)
+  assert.deepEqual(await migrated.listTunnels({ paused: true }), [])
+  assert.equal((await migrated.listTunnels()).length, 1)
+  assert.ok((await tunnel({ action: 'list' })).includes(item.id))
+  await tunnel({ action: 'stop', id: item.id })
+  assert.deepEqual(await migrated.listTunnels(), [])
+  console.log('ok: migrated trust and paused tunnel, explicit resume and stop')
+  const manage = async (action, extra = {}) => {
+    let response
+    await api({ method: 'POST', url: '/ssh-vault/manageKey', headers: {},
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify({ action, alias: 'target', type: 'ed25519',
+        passphrase: 'loopback phrase', confirm: true, ...extra })) } },
+    { writeHead() {}, end(body) { response = JSON.parse(body) } })
+    if (!response.ok) throw new Error(response.error.message ?? JSON.stringify(response.error))
+    if (action === 'generate') tempKeys.push(response.value.privateKeyPath)
+    return response.value
+  }
+  const old = await manage('generate')
+  while (resources.length > 2) await resources.pop()()
+  apply(ctx, { vaultDir: dest, keyProtection: 'file', vmControl: false, sshConfigFile: 'none' })
+  assert.equal((await manage('list'))[0].fingerprint, old.fingerprint)
+  assert.ok((await manage('deploy', { fingerprint: old.fingerprint })).verified)
+  const replacement = await manage('generate')
+  const rotate = { fingerprint: replacement.fingerprint, oldFingerprint: old.fingerprint }
+  await assert.rejects(manage('rotate', { ...rotate, confirm: false }))
+  allowKey = false
+  await assert.rejects(manage('rotate', rotate), /Previous access was retained/)
+  assert.ok(authorized.has(old.publicKey.split(' ')[1]))
+  allowKey = true
+  assert.ok((await manage('rotate', rotate)).rotated)
+  assert.equal(authorized.size, 1)
+  assert.ok(authorized.has(replacement.publicKey.split(' ')[1]))
+  assert.ok((await manage('revoke', { fingerprint: replacement.fingerprint })).revoked)
+  assert.equal(authorized.size, 0)
+  console.log('ok: managed key restart, failed replacement preserves old access, verified rotation and revocation')
 } finally {
   for (const close of resources.reverse()) await close()
   for (const client of connections) client.end()
+  for (const file of tempKeys) await resetFilePermissions(file)
   await rm(dir, { recursive: true, force: true, maxRetries: 3 })
 }

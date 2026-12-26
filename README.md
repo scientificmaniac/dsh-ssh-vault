@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.5.1-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-690%20cases-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.6.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/test-932%20cases-brightgreen.svg)](test)
 
 </div>
 
@@ -20,7 +20,7 @@ Manage SSH connections in DeepSeek Harness by alias. Enter credentials in Settin
 
 **Windows only.** The vault data key is protected by Windows DPAPI and the `SSH_ASKPASS` helper is a Windows `.cmd` wrapper; the plugin declares `os: ["win32"]` and refuses to start anywhere else rather than storing the key as plaintext.
 
-Three capabilities in one plugin:
+## Features
 
 - **Model-facing tools** — `ssh_hosts`, `ssh_run`, `ssh_transfer`, `ssh_probe` / `ssh_tunnel`, so the agent operates remote hosts by alias; `ftp_sites` and `ftp` manage and operate FTP / FTPS / SFTP sites.
 - **Settings UI** — add, edit and delete hosts in Settings → SSH Connections, and test reachability. A password entered there travels in an HTTP body, never through the session log.
@@ -77,7 +77,7 @@ dsh plugin --profile desktop list
 ## Quick start
 
 1. **Install, then restart DSH.**
-2. Open **Settings → SSH Connections**, click "Add connection", fill in alias, address, port, account, and choose password or private-key authentication.
+2. Open **Settings → SSH Connections**, click "Add connection", fill in alias, address, port, account, and choose password, private key or SSH Agent authentication. For a user certificate, enter its path under the private key. With `localTerminal: true`, choose Manual login (OTP) to enter a challenge in a separate window.
    Each card carries a health dot that is checked automatically: grey = not checked, yellow = checking, green = reachable, red = unreachable.
 3. Say something in the conversation, for example:
 
@@ -95,10 +95,10 @@ Do not paste passwords into the conversation. A password entered in Settings goe
 
 | Tool | Purpose | Typical phrasing |
 | --- | --- | --- |
-| `ssh_hosts` | Manage the vault (list / show / add / update / remove) | "which hosts do I have", "change kali's note" |
+| `ssh_hosts` | Manage the vault (list / show / add / update / remove / known / scan / trust / forget / audit) | "which hosts do I have", "change kali's note" |
 | `ssh_run` | Run a command on a host, return stdout and stderr | "check disk usage on kali" |
-| `ssh_transfer` | Upload or download a file (scp), optionally with sudo | "copy this file to /tmp on kali" |
-| `ssh_probe` | Reachability self-check that also records capability metadata | "is kali still reachable" |
+| `ssh_transfer` | Transfer files to or from one or more hosts | "upload this config to hosts tagged lab and verify each copy" |
+| `ssh_probe` | Probe hosts by alias, list or tag and save capability metadata for each | "check hosts tagged lab" |
 | `ssh_tunnel` | Maintain local, reverse and dynamic forwards | "map kali's 8787 to local 18787" |
 | `ftp_sites` | Manage FTP / FTPS / SFTP sites (list / show / add / update / remove) | "add an anonymous FTP site for ftp.example.com" |
 | `ftp` | List, upload, download, delete, rename and chmod on a site | "upload dnf.log to that FTP's pub directory" |
@@ -119,11 +119,29 @@ Conventions for `ssh_run`:
 
 ### New features
 
-- Select one of `host`, `hosts` or `tag` in `ssh_run`. Foreground batches support 64 hosts with `concurrency` from 1 to 8 (default 4). Set `jump` to a saved alias for up to eight hops. Settings supports search and a preview of literal OpenSSH Host entries.
-- Start `ssh_tunnel` with `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]` for local, SOCKS and reverse forwarding. `persist: true` restores definitions on reload or unlock. Stop removes them. Check [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) for reverse listener exposure.
-- `ssh_transfer` supports `verify: true` for single-file SHA256 checks on POSIX and PowerShell. Use `resume: true` for single files without sudo, with exact paths and an unchanged source. Enable verification separately. For `ftp` downloads use `expected_sha256`. Both tools support `limit_kbps` and `retries` (0–3).
-- Settings can generate keys, deploy a public key to a POSIX host after confirmation and verify login. The original authentication remains active. `localTerminal: true` enables a separate Windows terminal. Close it manually even after vault lock.
-- Enable `audit: true` to read operation metadata via `ssh_hosts` action `audit`. New vaults support `keyProtection: "passphrase"` and a positive `idleLockMs`. Encrypted backups contain configuration records only. Save private keys and trusted fingerprints separately. Import skips tunnels.
+- Select one of `host`, `hosts` or `tag` in `ssh_run`, `ssh_transfer` and `ssh_probe`. Foreground batches support 64 hosts with `concurrency` from 1 to 8 (default 4). Set `jump` to a saved alias for up to eight hops. Settings supports search and a preview of literal OpenSSH Host entries.
+- Start `ssh_tunnel` with `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]` for local, SOCKS and reverse forwarding. Tunnels started with `persist: true` restore automatically after plugin reload or unlock; stop removes the definition. Other tunnels do not survive reload. Check [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) for reverse listener exposure. A persistent tunnel keeps the same ID when created, paused, resumed, reloaded or stopped. Restoring its backup into another vault assigns a new ID, so call `list` first. The paused ID can then be used directly for both `resume` and `stop`.
+- `ssh_transfer` supports batch upload and download with an independent result per host. Batch uploads share one source. Give each download its own destination, e.g. `{"tag":"lab","direction":"download","remote":"/tmp/app.log","local":"logs/{host}/app.log","verify":true}`. Conflicting names fail before the batch starts. Batches run in the foreground.
+- Single-file `resume: true` reads and checks the existing prefix before writing, then verifies the whole file by SHA-256 by default. A damaged prefix, or a download destination larger than its source, is rejected before any data is copied. Use exact paths without sudo and keep remote verification available. Downloads show average speed, plus percentage and ETA when total size is known. Uploads report source bytes/sent progress, without continuous remote percentage or ETA. `expected_bytes` is only a total-size estimate for progress, not integrity verification; verified SSH download resumes obtain the total automatically. Use `expected_sha256` for individual `ftp` downloads.
+- Settings can generate keys, deploy a public key to a POSIX host after confirmation and verify login. The original authentication remains active. Keys newly generated and registered in this version stay bound to the vault and account, remain deployable after restart, and can be rotated or revoked after confirmation (see “Managing login keys on POSIX hosts” below). Earlier unregistered keys remain usable by path. `localTerminal: true` enables a separate Windows terminal. Close it manually even after vault lock.
+- **Operation audit** can be enabled or disabled in Settings. Query the latest 50 events matching an exact alias and export those results as JSONL. Records contain metadata such as tool, alias, operator, action, duration and result — not command output, passwords or key material. Coverage includes commands, probes, transfers, site operations, tunnel start/reload/resume/stop, and settings actions such as key management, backup/restore and password changes. The `audit` option sets the initial default; Settings saves your choice in `audit/settings.json`. Disabling records no new events and keeps existing log files, but Settings and `ssh_hosts` queries return no history until you re-enable it. New vaults support `keyProtection: "passphrase"` and positive `idleLockMs`.
+- **Export SSH config** asks for confirmation and writes OpenSSH `Host` entries with plaintext addresses, users, ports, jumps and connection options. It omits passwords, key paths, certificates, fingerprints and arbitrary extra options. It is not a complete ready-to-use client configuration: configure authentication and trust separately and export the hosts referenced as jump aliases.
+- With key authentication, set `certificatePath` to a matching OpenSSH user certificate for SSH or SFTP, e.g. `C:\keys\id_ed25519-cert.pub`. Clear the field to remove the explicit certificate. OpenSSH selects the credential and can also offer the key alone.
+- With `localTerminal: true`, choose **Manual login (OTP)** to enter passwords, key passphrases and verification codes in the target's OpenSSH window. Manual login skips the saved target secret. Jump hosts, background jobs, probes and model tools still use their original authentication.
+
+### Moving a vault and changing the master password
+
+1. In **Encrypted backup and restore**, enter a separate backup password of at least 12 characters. Default v1 backups include configuration records and saved passwords. Select **Full backup** and confirm to add vault `keys/` files, the vault `known_hosts` and persistent tunnel definitions in v2. The limits are 512 key files and 8 MiB of files in total. Links are rejected. Move external files, custom trust files and external credentials separately.
+2. Restore only trusted backups into an empty vault. Alias, key filename or trust file conflicts stop the import. Managed file paths are remapped. The host list can trigger connectivity tests. Imported tunnels stay paused. Use `ssh_tunnel` action `list` and then `action: "resume"` with the listed `id` to reactivate a persistent tunnel, or `stop` to remove it. A persistent ID stays the same across resume, reload and stop.
+3. Unlock a passphrase vault and enter the current password and the new password twice. Changing the password wraps the existing data key and replaces `key.json`. Other instances must unlock again on their next vault access. Upgrade every instance first because older versions cannot read this new key format. Update `masterPassword` if configured. Keep previous key files and backups protected.
+
+### Managing login keys on POSIX hosts
+
+Select or generate a key under host identity settings. Starting with this version, generated keys remain associated with the account after restart and in full backups. Changing the host address, port, user or jump removes this association. Earlier keys can still be used by path.
+
+For rotation, select the new key, enter its passphrase and select the old fingerprint. The plugin deploys and verifies the new key before removing the exact old entry over the new connection. It updates active key credentials first and preserves password logins. If verification fails, the old key remains authorized and the new public key may already be installed. Standalone revocation requires working password authentication. Only unique, unmodified plugin entries can be removed. Local private keys are retained.
+
+Key management supports POSIX targets and only vault keys generated and registered in this version. Automated checks on 2026-12-26 used an isolated vault and test authorization records; they did not rewrite a real server's `authorized_keys`. Keep an independent working backup login before the first rotation or revocation.
 
 **Where to see the result:** calls to `ssh_run`, `ssh_probe`, `ssh_transfer`, `ssh_tunnel` and `ftp` render as a **terminal card** — a header with "host · command" and a state dot, above a scrollable monospace output area. The dot is blue while running, grey on success, red on failure (including a non-zero exit code).
 
@@ -272,8 +290,8 @@ flowchart TB
 Three invariants hold across that chain:
 
 1. **A password never reaches a command line** — local ssh receives it through `SSH_ASKPASS`; remote sudo is primed over stdin
-2. **Only ciphertext touches disk** — AES-256-GCM, with the data key protected by Windows DPAPI (or, optionally, derived from a master passphrase via scrypt)
-3. **`~/.ssh` is never touched** — `known_hosts` points into the vault directory and `HashKnownHosts` is enabled
+2. **Host and site records are encrypted** in `vault.json` using AES-256-GCM. Key files, fingerprints, command outputs and logs are stored separately.
+3. **Host trust defaults to the vault directory** and can be changed with `knownHostsFile`.
 
 ## Configuration
 
@@ -284,7 +302,7 @@ Behaviour is shaped by the following:
 | Item | Notes |
 | --- | --- |
 | Vault directory | Defaults to `$DSH_HOME/ssh-vault`; `DSH_HOME` is decided by DSH |
-| Key protection | `dpapi` (Windows DPAPI, the default) or `passphrase` (scrypt-derived key, no key material on disk). `file` stores the key as plaintext and is an explicit opt-in only |
+| Key protection | `dpapi` (Windows DPAPI, the default) or `passphrase` (scrypt-derived key, wrapped data key after a password change). `file` stores the key as plaintext and is an explicit opt-in only |
 | Timeouts | `ssh_run` defaults to 120s, adjustable, capped at 30 minutes; commands inside `/hosts` are fixed at 120s |
 | Health checks | Settings page and `/hosts` probe with a 15s timeout; the background sweep refreshes every 5 minutes |
 | Error log | **Off by default.** Turn it on with the “Error log” card at the bottom of the settings page (or `logging: true`) and tool and settings failures are written to `<vault>/logs/diagnostics.log`: with source and stack, rotated to `.1` past 512 KiB, and anything shaped like `password=…` replaced by `***`. The switch itself lives in `diagnostics.json` next to it, so it survives a restart. Use `logging: { enabled, dir, maxBytes }` to change the location or size |
@@ -300,9 +318,9 @@ Host-side services are reached through `ctx.inject` as optional dependencies; a 
 | --- | --- |
 | `ssh_hosts` | `action` required (list / show / add / update / remove / known / scan / trust / forget / audit); `reveal` controls whether address and account are masked |
 | `ssh_run` | `host` / `hosts` / `tag` + `command` / `wait_for`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
-| `ssh_transfer` | `host`, `direction`, `local`, `remote` required; optional `recursive` and `flatten` (default `true`) , `verify`, `resume`, `limit_kbps`, `retries` |
-| `ssh_probe` | `host` required; optional `timeoutMs`, `bindAddress` |
-| `ssh_tunnel` | `action`, `host`, `forwards`, `persist` |
+| `ssh_transfer` | `host` / `hosts` / `tag`, `direction`, `local`, `remote`, `concurrency`, `recursive`, `flatten`, `verify`, `resume`, `limit_kbps`, `retries`, `expected_bytes` |
+| `ssh_probe` | `host` / `hosts` / `tag`, `concurrency`, `timeoutMs`, `bindAddress`, `shell` |
+| `ssh_tunnel` | `action` (start / list / resume / stop), `host`, `forwards`, `persist`, `id` |
 | `ftp_sites` / `ftp` | FTP / FTPS / SFTP |
 
 Foreground cards poll the latest 16,384 characters. The model receives the completed result.
@@ -334,7 +352,7 @@ Mounted at `/ssh-vault` (`kind: 'prefix'`, **no trailing slash**). `POST` only, 
 | Path | Effect |
 | --- | --- |
 | `/ssh-vault/list` | Host and site list (address and account masked, no passwords) |
-| `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `backup`, `restore`, `importConfig` |
+| `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `changePassword`, `backup`, `restore`, `importConfig`, `exportConfig`, `audit` |
 | `/ssh-vault/save` | Create / update / rename |
 | `/ssh-vault/remove` | Delete |
 | `/ssh-vault/test` | Reachability probe |
@@ -462,7 +480,7 @@ The two halves behave differently, and this is easy to get wrong:
 - Settings supports password, key and SSH Agent authentication.
 - **Remote shells supported: bash / sh / cmd / powershell, and one host may declare several.** The Settings form's "Remote shell" field takes a comma-separated list such as `powershell,cmd`: the same Windows host can run structured PowerShell commands and the older tools that only cmd understands. Each call selects one with its `shell` parameter (`ssh_run`, `ssh_probe`, `ssh_transfer` and `ssh_tunnel` all honour it), defaulting to the first; an explicitly requested shell that was not declared is rejected rather than silently swapped. The three sudo forms apply to POSIX shells only; on cmd / powershell targets `sudo: true` fails loudly instead of silently degrading
 - **The sudo form follows the target's actual state; it is not a style choice.** `wrap` needs `sudo -n` to work already (root or NOPASSWD); with a password it goes through `script`, which needs that account's sudo password in the vault (`sudoPassword`, falling back to the login password). The automatic choice made by `sudo: true` consults the most recent `ssh_probe` result
-- **The command line on a cmd target cannot contain non-ASCII characters.** cmd parses the command line ssh hands it using the **system code page**, and `chcp 65001` only affects output produced afterwards, so CJK text in the command itself is already folded to `?` before it runs. Use a PowerShell target for CJK, or encode the payload as ASCII (PowerShell's `-EncodedCommand`). On PowerShell targets the plugin pins the output encoding to UTF-8, so CJK round-trips correctly
+- **The command line on a cmd target cannot contain non-ASCII characters.** cmd parses the command line ssh hands it using the **system code page**, and `chcp 65001` only affects output produced afterwards, so CJK text in the command itself is already folded to `?` before it runs. Use a PowerShell target for CJK, or encode the payload as ASCII (PowerShell's `-EncodedCommand`). On PowerShell targets the plugin pins the output encoding to UTF-8, so CJK round-trips correctly. Conversely, native cmd output also depends on the target's current OEM code page: on a CP437 host, direct Chinese output can arrive as `????`. For reliable Chinese text or structured output, select a PowerShell target or invoke PowerShell from cmd through an ASCII-encoded payload.
 - **cmd targets always run as `cmd.exe /Q /D /C <script>`.** Without `/C`, cmd enters interactive mode and mixes the Windows banner and the `DESKTOP-xxx C:\...>` prompt into stdout; `/D` disables AutoRun and `/Q` disables echo
 
 ### Concurrency
@@ -476,7 +494,7 @@ The two halves behave differently, and this is easy to get wrong:
   actual connection fails with `getsockname failed: Not a socket`. So each call re-handshakes,
   which is exactly why the per-host serialisation queue exists. If you truly need multiplexing,
   point the plugin at a Linux ssh client that has Unix domain sockets (e.g. one inside WSL).
-- **The vault has no cross-process lock.** Two DSH instances (different profiles pointing at the same vault directory) writing at the same time means the later write wins
+- A local directory lock serializes encrypted record access across updated instances. Waiters time out after 15 seconds and can recover locks left by exited processes. Use local storage only. Concurrent edits to the same record can still overwrite each other.
 - Within one profile, writes from several sessions serialize on the event loop, but frequent concurrent edits of the same host are still not advisable
 
 ### Account lockout
@@ -495,15 +513,20 @@ The default `accept-new` trusts first contact. Set `hostKeyPolicy: "strict"` bef
 
 ### FTP / FTPS / SFTP
 
-- **It depends on the system `curl`.** Every FTP and FTPS call is a `curl -K -`. Since Windows 10 curl ships with the OS, so no install is normally needed; on a trimmed-down system where curl is missing, FTP/FTPS report that the executable cannot be found — switch the site to `sftp`, which uses the OpenSSH client. The plugin neither declares this dependency nor downloads curl.
+- FTP and FTPS default to system `curl`. Set plugin option `curlExecutable` to the absolute path of a trusted local executable such as `C:\Tools\curl\bin\curl.exe`. This program receives credentials on stdin. The plugin never downloads or substitutes it automatically.
 - **FTP has no recursive transfer.** The protocol only knows single-file `RETR`/`STOR`, so `recursive` takes effect on `sftp` sites alone; other protocols refuse up front rather than appearing to finish. Archive the directory locally first if you need it whole.
 - `create_dirs` supports FTP, FTPS and SFTP uploads.
 - **Absolute paths are pinned with a `CWD /` command.** curl treats `/a/b` in an FTP URL as **relative to the login directory**, while users and models mean `/pub` from the server root. Every call therefore sends `--quote "CWD /"` first, so absolute paths in both the URL and the `DELE`/`MKD` commands mean what they look like. Without it, absolute paths fail with 550 (`curl: (9) Server denied you to change to the given directory`).
-- **FTPS needs the server to permit TLS session reuse being off.** vsftpd defaults to `require_ssl_reuse=YES`, while curl's Schannel backend on Windows does not reuse TLS sessions, so the data connection is rejected with `522 SSL connection failed; session reuse required`. That is a server-side setting: put `require_ssl_reuse=NO` in `vsftpd.conf`. The same server usually needs no change for OpenSSL-backed curl on Linux.
+- For FTPS error `522 SSL connection failed; session reuse required`, try an OpenSSL build of curl with TLS session reuse. Retest listing and transferring files with certificate verification enabled.
 - **`chmod` depends on the server.** It goes out as `SITE CHMOD`; plenty of servers (IIS FTP on Windows, some NAS firmware) reject it with `500`/`502`. That is a server capability limit, not a path problem.
 - **The listing format is the server's choice.** `list` asks for the long form (`LIST`) by default, so the column count and timestamp format vary; `list_long: false` falls back to a bare name list.
 - **There is no per-site concurrency lock.** Several calls on the same site connect concurrently (unlike SSH hosts, which queue per alias): FTP servers generally accept multiple connections, but a small server with a tight passive port range can reject concurrent large transfers. A batch transfer itself is serial.
 - **Cleartext FTP has a different trust boundary from SSH.** Over `ftp://` both the password and the contents cross the network unencrypted, and `ftp_sites` says so when saving such a site. Certificate verification is on by default for `ftps`; only `insecure: true` disables it, and that also triggers an extra warning.
+
+### Transfer verification and resume
+
+- POSIX targets require `sha256sum` and use `head -c` for download prefixes. Windows uses PowerShell and .NET. On cmd targets an ASCII command invokes `powershell.exe`. Native cmd code page limits still apply. SFTP-only targets cannot execute the verification commands.
+- Verified resume rejects mismatches and oversized destinations before copying. Identical files skip copying. Avoid concurrent changes between checking and writing. Explicit `verify: false` uses `reput` or `reget` directly. Equal-size uploads can fail and a corrupt partial file can yield a misleading success. `expected_bytes` only estimates progress and is not a substitute for verification.
 
 ### Output and timeouts
 

@@ -22,10 +22,26 @@ window.__ModuleLoader__.load({
         importConfig: '导入 SSH config',
         configPrompt: '仅导入固定主机，默认使用 SSH Agent 和严格指纹检查。请核对下方别名，确认后将自动测试连接。',
         skipped: '已跳过的段和指令',
+        interactiveAuth: '手动验证（OTP）',
         openTerminal: '打开交互终端',
         terminalPrompt: '在运行 DSH 的 Windows 桌面打开独立 SSH 窗口？锁定保险库不会关闭该窗口。',
+        exportConfig: '导出 SSH 配置',
+        exportConfigPrompt: '导出明文主机地址、账号和连接参数？导出文件不包含口令、密钥或指纹。',
+        auditTitle: '操作审计',
+        auditEnabled: '记录操作摘要',
+        auditHint: '只记录工具、别名、操作者和操作结果等元数据。最多显示 50 条，关闭后保留已有记录。',
+        auditAlias: '按完整别名筛选',
+        auditRead: '查询',
+        auditDownload: '导出查询结果',
+        auditWarning: '部分审计记录无法读取或写入。',
         backupTitle: '加密备份与恢复',
-        backupHint: '仅导出主机和站点记录。请另存私钥文件、已知指纹和外部凭据。恢复时不会启动隧道，任一别名冲突会取消整次导入。',
+        backupHint: '默认只备份主机和站点。完整备份含库内密钥、指纹和暂停的隧道。库外文件和外部凭据需另存。请恢复到空库，冲突时取消导入。',
+        fullBackup: '完整备份，包含库内私钥和已信任指纹',
+        exportWarning: '持有完整备份和备份口令的人可以取得库内的全部私钥。确认导出？',
+        changePassword: '修改主口令',
+        newMaster: '新主口令，至少 12 个字符',
+        repeatMaster: '再次输入新主口令',
+        changedMaster: '主口令已更新。若曾配置启动口令，请同步更新。',
         backupPassword: '独立备份口令，至少 12 个字符',
         exportBackup: '下载加密备份',
         importBackup: '导入加密备份',
@@ -54,6 +70,14 @@ window.__ModuleLoader__.load({
         keyPair: '生成登录密钥',
         generate: '生成密钥对',
         deploy: '部署公钥并测试登录',
+        chooseKey: '选择已有密钥',
+        previousKey: '要替换的旧密钥',
+        rotate: '验证新密钥并轮换',
+        rotatePrompt: '确认先部署并验证新密钥，再移除下方旧指纹对应的公钥？若正在用旧密钥登录，将保存新密钥及其口令。',
+        revoke: '撤销此公钥',
+        revokePrompt: '确认通过已保存的口令登录并移除该公钥？本地私钥将保留。',
+        revoked: '已移除远端公钥，本地文件仍保留。',
+        rotated: '新密钥已验证，旧公钥已移除。',
         deployPrompt: '确认将此公钥添加到该账号的 authorized_keys？当前登录方式会保留。',
         verified: '密钥登录验证成功。可在编辑中选择密钥认证并填写下方私钥路径和口令。',
         keyHint: '输入新私钥的保护口令。私钥保存在保险库的 keys 目录，部署仅适用于 POSIX 主机。',
@@ -77,6 +101,7 @@ window.__ModuleLoader__.load({
         keyUpload: '上传私钥文件',
         keyUploadHint: '私钥会保存到保险库目录并自动收紧权限，无需自己处理文件 ACL',
         keyUploaded: '已选择',
+        certificatePath: 'SSH 用户证书路径（可选，.pub）',
         keyPath: '或填写私钥路径（运行 DSH 的机器上的绝对路径）',
         shell: '远程 shell',
         shellHint: '可填多个，用逗号分隔（如 powershell,cmd）；调用时用 shell 参数选择，省略则用第一个',
@@ -180,10 +205,26 @@ window.__ModuleLoader__.load({
         importConfig: 'Import SSH config',
         configPrompt: 'Import literal hosts with SSH Agent and strict host key checks. Verify these aliases before import. Settings will test the connections.',
         skipped: 'Skipped sections and directives',
+        interactiveAuth: 'Manual login (OTP)',
         openTerminal: 'Open terminal',
         terminalPrompt: 'Open an SSH window on the Windows desktop running DSH? Locking the vault leaves this window open.',
+        exportConfig: 'Export SSH config',
+        exportConfigPrompt: 'Export plaintext addresses, usernames and connection options? Passwords, keys and fingerprints are excluded.',
+        auditTitle: 'Operation audit',
+        auditEnabled: 'Record operation metadata',
+        auditHint: 'Records tools, aliases, operators and outcomes. Shows up to 50 events. Disabling keeps existing logs.',
+        auditAlias: 'Exact alias filter',
+        auditRead: 'Refresh',
+        auditDownload: 'Export results',
+        auditWarning: 'Some audit records could not be read or written.',
         backupTitle: 'Encrypted backup and restore',
-        backupHint: 'Only host and site records are portable. Keep key files, trusted fingerprints and external credentials separately. Import ignores tunnel definitions and stops on alias conflicts.',
+        backupHint: 'Defaults to host and site records. Full backups add vault keys, trust and paused tunnels. Keep external files and credentials separately. Restore into an empty vault to avoid conflicts.',
+        fullBackup: 'Full backup including vault private keys and trusted fingerprints',
+        exportWarning: 'Anyone with this backup and its password can extract all vault key files. Export?',
+        changePassword: 'Change master password',
+        newMaster: 'New master password, at least 12 characters',
+        repeatMaster: 'Repeat the new password',
+        changedMaster: 'Master password updated. Update your startup password if configured.',
         backupPassword: 'Separate backup password, at least 12 characters',
         exportBackup: 'Download encrypted backup',
         importBackup: 'Import encrypted backup',
@@ -212,6 +253,14 @@ window.__ModuleLoader__.load({
         keyPair: 'Generate login key',
         generate: 'Generate key pair',
         deploy: 'Deploy public key and test login',
+        chooseKey: 'Select an existing key',
+        previousKey: 'Old key to replace',
+        rotate: 'Verify and rotate',
+        rotatePrompt: 'Deploy and verify the new key, then remove the old public key below? If the old key is active, the new key and passphrase will be saved.',
+        revoke: 'Revoke public key',
+        revokePrompt: 'Use the saved password to remove this public key? The local key file will be retained.',
+        revoked: 'Remote public key removed. Local files retained.',
+        rotated: 'New key verified and old public key removed.',
         deployPrompt: 'Add this public key to authorized_keys? Current login settings will be preserved.',
         verified: 'Key login verified. Edit the host to use the private key path below and its passphrase.',
         keyHint: 'Enter a new key passphrase. Private keys are saved in the vault keys directory. Deployment requires a POSIX host.',
@@ -235,6 +284,7 @@ window.__ModuleLoader__.load({
         keyUpload: 'Upload private key file',
         keyUploadHint: 'The key is stored in the vault directory with its permissions tightened for you',
         keyUploaded: 'selected',
+        certificatePath: 'SSH user certificate path (optional, .pub)',
         keyPath: 'Or give a private key path (absolute, on the machine running DSH)',
         shell: 'Remote shell',
         shellHint: 'Several allowed, comma separated (e.g. powershell,cmd); a call picks one with its shell parameter, first by default',
@@ -629,6 +679,7 @@ window.__ModuleLoader__.load({
       const [username, setUsername] = useState('')
       const [authType, setAuthType] = useState(existing ? existing.authType : 'password')
       const [password, setPassword] = useState('')
+      const [certificatePath, setCertificatePath] = useState(existing?.certificatePath ?? '')
       const [keyPath, setKeyPath] = useState(existing && existing.privateKeyPath ? existing.privateKeyPath : '')
       const [keyFile, setKeyFile] = useState(null)
       const [keyFileError, setKeyFileError] = useState('')
@@ -685,6 +736,7 @@ window.__ModuleLoader__.load({
         if (authType === 'password') payload.password = password
         else if (authType === 'key') {
           payload.privateKeyPath = keyPath.trim()
+          payload.certificatePath = certificatePath.trim()
           if (passphrase.length > 0) payload.passphrase = passphrase
           if (keyFile) {
             try {
@@ -767,6 +819,8 @@ window.__ModuleLoader__.load({
                   : keyFile ? `${t('keyUploaded')}: ${keyFile.name}` : t('noFileChosen'))),
             h(Field, { label: t('keyPath') },
               h('input', { style: S.input, value: keyPath, placeholder: 'C:\\keys\\id_rsa', onChange: (e) => setKeyPath(e.target.value) })),
+            h(Field, { label: t('certificatePath') },
+              h('input', { style: S.input, value: certificatePath, placeholder: 'C:\\keys\\id_ed25519-cert.pub', onChange: (e) => setCertificatePath(e.target.value) })),
             h(Field, { label: t('passphrase'), hint: t('passphraseHint') },
               h('input', { style: S.input, type: 'password', autoComplete: 'new-password', value: passphrase, onChange: (e) => setPassphrase(e.target.value) }))),
 
@@ -815,6 +869,7 @@ window.__ModuleLoader__.load({
       const [rootPath, setRootPath] = useState(existing ? existing.rootPath : '')
       const [authType, setAuthType] = useState(existing ? existing.authType : 'password')
       const [password, setPassword] = useState('')
+      const [certificatePath, setCertificatePath] = useState(existing?.certificatePath ?? '')
       const [keyPath, setKeyPath] = useState(existing && existing.privateKeyPath ? existing.privateKeyPath : '')
       const [keyFile, setKeyFile] = useState(null)
       const [keyFileError, setKeyFileError] = useState('')
@@ -879,6 +934,7 @@ window.__ModuleLoader__.load({
         else {
           payload.authType = 'key'
           payload.privateKeyPath = keyPath.trim()
+          payload.certificatePath = certificatePath.trim()
           if (passphrase.length > 0) payload.passphrase = passphrase
           if (keyFile) {
             try {
@@ -986,6 +1042,8 @@ window.__ModuleLoader__.load({
                   : keyFile ? `${t('keyUploaded')}: ${keyFile.name}` : t('noFileChosen'))),
             h(Field, { label: t('keyPath') },
               h('input', { style: S.input, value: keyPath, placeholder: 'C:\\keys\\id_rsa', onChange: (e) => setKeyPath(e.target.value) })),
+            h(Field, { label: t('certificatePath') },
+              h('input', { style: S.input, value: certificatePath, placeholder: 'C:\\keys\\id_ed25519-cert.pub', onChange: (e) => setCertificatePath(e.target.value) })),
             h(Field, { label: t('passphrase'), hint: t('passphraseHint') },
               h('input', { style: S.input, type: 'password', autoComplete: 'new-password', value: passphrase, onChange: (e) => setPassphrase(e.target.value) })))
           : authType === 'agent' ? null : h(Field, { label: t('password'), hint: existing && existing.hasPassword ? t('passwordKeep') : undefined },
@@ -1094,6 +1152,42 @@ window.__ModuleLoader__.load({
         state.error.length > 0 ? h('div', { style: S.error }, state.error) : null)
     }
 
+    function downloadText(name, text) {
+      const link = document.createElement('a')
+      link.download = name
+      link.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 30000)
+    }
+
+    function AuditPanel() {
+      const t = useT()
+      const [view, setView] = useState(null)
+      const [busy, setBusy] = useState(false)
+      const [alias, setAlias] = useState('')
+      const [error, setError] = useState('')
+      const refresh = async (enabled) => {
+        setBusy(true)
+        const result = await call('audit', { alias: alias.trim(), enabled }, t)
+        if (result.ok) setView(result.value)
+        setError(result.ok ? '' : result.error)
+        setBusy(false)
+      }
+      return h('details', { style: S.card, onToggle: (e) => { if (e.currentTarget.open && !busy) refresh() } },
+        h('summary', { style: { cursor: 'pointer' } }, t('auditTitle')),
+        h('p', { style: S.hint }, t('auditHint')),
+        h('label', { style: S.row }, h('input', { type: 'checkbox', checked: !!view?.enabled, disabled: busy || !view,
+          onChange: (e) => refresh(e.target.checked) }), t('auditEnabled')),
+        view?.enabled ? h('div', { style: S.row },
+          h('input', { style: { ...S.input, flex: 1 }, value: alias, placeholder: t('auditAlias'), onChange: (e) => setAlias(e.target.value) }),
+          h('button', { style: S.button, disabled: busy, onClick: () => refresh() }, t('auditRead')),
+          h('button', { style: S.button, disabled: busy || !view.entries.length, onClick: () =>
+            downloadText('ssh-audit.jsonl', view.entries.map((e) => JSON.stringify(e)).join('\n') + '\n') }, t('auditDownload'))) : null,
+        view?.entries.length ? h('pre', { style: S.pre }, view.entries.slice().reverse().map((e) =>
+          [e.at, e.tool, e.alias, e.action, e.owner, e.status, e.durationMs + 'ms'].filter(Boolean).join('  ')).join('\n')) : null,
+        error || view?.warning ? h('div', { style: S.error }, error || t('auditWarning')) : null)
+    }
+
     /** 设置页主体。 */
     function VaultControls({ state, reload }) {
       const t = useT()
@@ -1101,7 +1195,12 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
       const [busy, setBusy] = useState(false)
+      const [full, setFull] = useState(false)
+      const [oldMaster, setOldMaster] = useState('')
+      const [nextMaster, setNextMaster] = useState('')
+      const [repeat, setRepeat] = useState('')
       const perform = async (action, file) => {
+        if (action === 'backup' && full && !window.confirm(t('exportWarning'))) return
         if (action === 'restore' && !window.confirm(t('importPrompt'))) return
         setError('')
         setNotice('')
@@ -1109,13 +1208,20 @@ window.__ModuleLoader__.load({
         try {
           if (file && file.size > 15 * 1024 * 1024) throw new Error('size')
           const payload = file ? { password, confirm: true, backup: JSON.parse(await file.text()) }
-            : action === 'lock' ? {} : { password }
+            : action === 'changePassword' ? { password: oldMaster, nextPassword: nextMaster }
+              : action === 'backup' ? { password, includeSecrets: full, confirm: full }
+                : action === 'lock' ? {} : { password }
           const response = await call(action, payload, t)
           if (!response.ok) { setError(response.error); return }
           setPassword('')
+          setFull(false)
+          setOldMaster('')
+          setNextMaster('')
+          setRepeat('')
+          if (action === 'changePassword') setNotice(t('changedMaster'))
           if (action === 'backup') {
             const link = document.createElement('a')
-            link.download = `ssh-vault-${new Date().toISOString().slice(0, 10)}.json`
+            link.download = `ssh-vault-${full ? 'full-' : ''}${new Date().toISOString().slice(0, 10)}.json`
             link.href = URL.createObjectURL(new Blob([JSON.stringify(response.value)], { type: 'application/json' }))
             link.click()
             setTimeout(() => URL.revokeObjectURL(link.href), 30000)
@@ -1157,10 +1263,25 @@ window.__ModuleLoader__.load({
         h('label', { style: S.button }, t('importConfig'),
           h('input', { type: 'file', style: { display: 'none' }, disabled: busy,
             onChange: (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) importHosts(file) } })),
+        h('button', { style: S.button, disabled: busy || !state.hosts.length, onClick: async () => {
+          if (!window.confirm(t('exportConfigPrompt'))) return
+          const result = await call('exportConfig', { confirm: true }, t)
+          if (result.ok) downloadText('ssh_config', result.value)
+          else setError(result.error)
+        } }, t('exportConfig')),
         state.keyMode === 'passphrase' ? h('button', { style: S.button, disabled: busy, onClick: () => perform('lock') }, t('lock')) : null,
+        state.keyMode === 'passphrase' ? h('details', null,
+          h('summary', { style: { cursor: 'pointer' } }, t('changePassword')),
+          h('input', { style: S.input, type: 'password', autoComplete: 'current-password', placeholder: t('master'), value: oldMaster, onChange: (e) => setOldMaster(e.target.value) }),
+          h('input', { style: S.input, type: 'password', autoComplete: 'new-password', placeholder: t('newMaster'), value: nextMaster, onChange: (e) => setNextMaster(e.target.value) }),
+          h('input', { style: S.input, type: 'password', autoComplete: 'new-password', placeholder: t('repeatMaster'), value: repeat, onChange: (e) => setRepeat(e.target.value) }),
+          h('button', { style: S.button, disabled: busy || !oldMaster || nextMaster.length < 12 || repeat !== nextMaster || oldMaster === nextMaster,
+            onClick: () => perform('changePassword') }, t('changePassword'))) : null,
         h('details', null,
           h('summary', { style: { cursor: 'pointer' } }, t('backupTitle')),
           h('p', { style: S.hint }, t('backupHint')),
+          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: full, disabled: busy,
+            onChange: (e) => setFull(e.target.checked) }), t('fullBackup')),
           h('div', { style: S.row }, input,
             h('button', { style: S.button, disabled: busy || password.length < 12, onClick: () => perform('backup') }, t('exportBackup')),
             h('label', { style: S.button }, t('importBackup'), h('input', {
@@ -1170,7 +1291,7 @@ window.__ModuleLoader__.load({
         notice ? h('span', { style: S.okText }, notice) : null, failure)
     }
 
-    function IdentityPanel({ alias }) {
+    function IdentityPanel({ alias, reload }) {
       const t = useT()
       const [keys, setKeys] = useState(null)
       const [busy, setBusy] = useState(false)
@@ -1178,22 +1299,37 @@ window.__ModuleLoader__.load({
       const [type, setType] = useState('ed25519')
       const [passphrase, setPassphrase] = useState('')
       const [pair, setPair] = useState(null)
-      const [verified, setVerified] = useState(false)
+      const [managed, setManaged] = useState([])
+      const [oldFingerprint, setOld] = useState('')
+      const [outcome, setOutcome] = useState('')
+      const select = (key) => { setPair(key); setOld(''); setOutcome(''); setMessage('') }
       const request = async (action, fingerprint) => {
-        if (fingerprint && !window.confirm(t(action + 'Prompt') + '\n' + alias + '\n' + fingerprint)) return
+        const rotate = action === 'rotate'
+        if (fingerprint && !window.confirm([t(action + 'Prompt'), alias, fingerprint, ...(rotate ? [t('previousKey'), oldFingerprint] : [])].join('\n'))) return
         setBusy(true)
         setMessage('')
-        const login = action === 'generate' || action === 'deploy'
+        setOutcome('')
+        const login = ['generate', 'deploy', 'rotate', 'revoke'].includes(action)
         const result = await call(login ? 'manageKey' : 'identity', {
-          action, alias, fingerprint, confirm: !!fingerprint, ...(login ? { type, passphrase } : {}),
+          action, alias, fingerprint, confirm: !!fingerprint, ...(rotate ? { oldFingerprint } : {}),
+          ...(login && action !== 'revoke' ? { type, passphrase } : {}),
         }, t)
         setBusy(false)
         if (!result.ok) setMessage(result.error)
-        else if (action === 'generate') { setPair(result.value); setVerified(false) }
-        else if (action === 'deploy') { setVerified(true); setPassphrase('') }
-        else setKeys(result.value)
+        else if (action === 'generate') { select(result.value); setManaged((items) => [...items, result.value]) }
+        else if (login) {
+          setPassphrase('')
+          setOutcome(t(rotate ? 'rotated' : action === 'revoke' ? 'revoked' : 'verified'))
+          if (result.value.switched) await reload()
+        } else setKeys(result.value)
       }
-      useEffect(() => { request('known') }, [alias])
+      useEffect(() => {
+        request('known')
+        call('manageKey', { action: 'list', alias }, t).then((result) => {
+          if (result.ok) setManaged(result.value)
+          else setMessage(result.error)
+        })
+      }, [alias])
       const row = (entry, action) => h('div', { style: S.row, key: action + entry.fingerprint },
         h('code', { style: { overflowWrap: 'anywhere' } }, entry.type + ' ' + entry.fingerprint),
         entry.trusted ? h('span', { style: S.okText }, '✓')
@@ -1213,10 +1349,22 @@ window.__ModuleLoader__.load({
             h('input', { style: { ...S.input, flex: 1 }, type: 'password', autoComplete: 'new-password', placeholder: t('passphrase'),
               value: passphrase, onChange: (e) => setPassphrase(e.target.value) }),
             h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('generate') }, t('generate'))),
+          managed.length ? h('select', { style: S.input, disabled: busy, value: pair?.fingerprint ?? '',
+            onChange: (e) => { setPassphrase(''); select(managed.find((entry) => entry.fingerprint === e.target.value)) } },
+            h('option', { value: '' }, t('chooseKey')),
+            ...managed.map((entry) => h('option', { key: entry.fingerprint, value: entry.fingerprint }, entry.fingerprint))) : null,
           pair ? h('div', null,
             h('pre', { style: { ...S.pre, overflowWrap: 'anywhere' } }, [pair.privateKeyPath, pair.fingerprint, pair.publicKey].join('\n')),
-            verified ? h('span', { style: S.okText }, t('verified'))
-              : h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('deploy', pair.fingerprint) }, t('deploy'))) : null),
+            h('div', { style: S.row },
+              h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('deploy', pair.fingerprint) }, t('deploy')),
+              h('button', { style: { ...S.button, ...S.danger }, disabled: busy, onClick: () => request('revoke', pair.fingerprint) }, t('revoke'))),
+            managed.length > 1 ? h('div', { style: S.row },
+              h('select', { style: { ...S.input, flex: 1 }, value: oldFingerprint, disabled: busy, onChange: (e) => setOld(e.target.value) },
+                h('option', { value: '' }, t('previousKey')),
+                ...managed.filter((entry) => entry.fingerprint !== pair.fingerprint).map((entry) =>
+                  h('option', { key: entry.fingerprint, value: entry.fingerprint }, entry.fingerprint))),
+              h('button', { style: S.button, disabled: busy || !passphrase || !oldFingerprint, onClick: () => request('rotate', pair.fingerprint) }, t('rotate'))) : null,
+            outcome ? h('span', { style: S.okText }, outcome) : null) : null),
         busy ? h('span', { style: S.hint }, t('running')) : null,
         message ? h('div', { style: S.error }, message) : null)
     }
@@ -1597,11 +1745,11 @@ window.__ModuleLoader__.load({
                       style: S.button,
                       onClick: () => setForm(isEditing(host) ? null : { mode: 'edit', record: host }),
                     }, isEditing(host) ? t('cancel') : t('edit')),
-                    state.terminal ? h('button', { style: S.button, onClick: async () => {
+                    state.terminal ? [false, true].map((interactiveAuth) => h('button', { key: String(interactiveAuth), style: S.button, onClick: async () => {
                       if (!window.confirm(t('terminalPrompt') + '\n' + host.alias)) return
-                      const response = await call('terminal', { alias: host.alias, confirm: true }, t)
+                      const response = await call('terminal', { alias: host.alias, confirm: true, interactiveAuth }, t)
                       if (!response.ok) setState((current) => ({ ...current, error: response.error }))
-                    } }, t('openTerminal')) : null,
+                    } }, t(interactiveAuth ? 'interactiveAuth' : 'openTerminal'))) : null,
                     h('button', { style: S.button, onClick: () => setIdentity(identity === host.alias ? null : host.alias) }, t('identity')),
                     h('button', { style: { ...S.button, ...S.danger }, onClick: () => removeHost(host.alias) }, t('remove'))),
                   test && test.status !== 'running'
@@ -1610,12 +1758,13 @@ window.__ModuleLoader__.load({
                       test.detail ? h('pre', { style: S.pre }, test.detail) : null,
                       test.notes && test.notes.length > 0 ? h('pre', { style: S.pre }, test.notes.join('\n')) : null)
                     : null),
-                identity === host.alias ? h(IdentityPanel, { key: host.updatedAt, alias: host.alias }) : null,
+                identity === host.alias ? h(IdentityPanel, { key: host.updatedAt, alias: host.alias, reload: load }) : null,
                 isEditing(host) ? h(HostForm, { record: host, ...formHandlers }) : null)
             }),
         // 日志开关放在列表之后：它是排查手段，日常管理主机时不该抢占视线。
         sitesSection,
-        state.status === 'ready' && !state.error ? h(VaultControls, { key: 'backup', state, reload: load }) : null,
+        state.status === 'ready' && !state.error ? h(VaultControls, { key: state.locked ? 'unlock' : 'backup', state, reload: load }) : null,
+        state.status === 'ready' && !state.error && !state.locked ? h(AuditPanel, { key: 'audit-panel' }) : null,
         h(DiagnosticsCard, { key: 'diagnostics-card' }))
     }
 
@@ -1676,7 +1825,7 @@ window.__ModuleLoader__.load({
      */
     function sshHeadlineOf(call) {
       if (typeof call.args.command === 'string' && call.args.command.trim().length > 0) return call.args.command
-      if (call.name === 'ssh_probe') return `ssh_probe ${String(call.args.host ?? '')}`
+      if (call.name === 'ssh_probe') return `ssh_probe ${String(call.args.host ?? call.args.hosts?.join(', ') ?? call.args.tag ?? '')}`
       if (call.name === 'ssh_tunnel') {
         const action = String(call.args.action ?? 'list')
         const host = typeof call.args.host === 'string' ? ` ${call.args.host}` : ''

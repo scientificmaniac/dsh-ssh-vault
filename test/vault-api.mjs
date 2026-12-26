@@ -102,7 +102,8 @@ function memoryVault(seed = {}, siteSeed = {}) {
     async getSite(alias) {
       return sites[alias]
     },
-    async putSite(record) {
+    async putSite(record, { renameFrom } = {}) {
+      if (renameFrom) delete sites[renameFrom]
       sites[record.alias] = record
       return record
     },

@@ -19,7 +19,7 @@ import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-import { buildCurlConfigText, buildCurlQuoteConfigText, classifyFtpCategory } from '../lib/ftp.js'
+import { runCurl as invokeCurl, buildCurlConfigText, buildCurlQuoteConfigText, classifyFtpCategory } from '../lib/ftp.js'
 
 const USER = 'alice'
 const PASS = 'p@ss"wo\\rd'
@@ -329,6 +329,12 @@ try {
 
   const outDir = await mkdtemp(path.join(tmpdir(), 'dsh-ftp-e2e-out-'))
   scratch = outDir
+
+  if (process.platform === 'win32') {
+    const curlExecutable = process.env.TEST_CURL_EXE || path.join(process.env.SystemRoot, 'System32', 'curl.exe')
+    const result = await invokeCurl({ site, password: PASS, remotePath: '/', operation: 'list', curlExecutable, timeoutSec: 10 })
+    check('指定 curl.exe 经 stdin 完成 LIST', result.exitCode === 0 && result.stdout.includes('hello.txt'), result.stderr)
+  }
 
   // —— 1. LIST ——
   const list = await runCurl(buildCurlConfigText({ site, password: PASS, remotePath: '/', operation: 'list' }))
