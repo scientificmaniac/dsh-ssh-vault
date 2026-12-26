@@ -50,7 +50,7 @@ check('rsync 拒绝 upload_progress', () => throws(() => validateSync({ ...base,
 check('rsync 目录不可 flatten', () => throws(() => validateSync({ ...base, flatten: true }), /Omit flatten/))
 check('rsync 排除项要求目录', () => throws(() => validateSync({ ...base, recursive: false, local: './a', remote: '/b/a', exclude: ['*.log'] }), /exclude patterns for a directory/))
 check('rsync 排除项拒绝控制字符', () => throws(() => validateSync({ ...base, exclude: ['bad\nrule'] }), /exclude patterns/))
-check('rsync 拒绝未知冲突策略', () => throws(() => validateSync({ ...base, conflict: 'newest' }), /Unknown rsync conflict policy/))
+  check('rsync 拒绝未知冲突策略', () => throws(() => validateSync({ ...base, conflict: 'newest' }), /Unknown one-way rsync conflict policy/))
 check('镜像删除必须预览确认', () => throws(() => validateSync({ ...base, delete_extra: true }), /confirm the plan first/))
 check('镜像删除拒绝预览时带确认码', () => throws(() => validateSync({ ...base, delete_extra: true, dry_run: true, confirm_delete: 'x' }), /Unexpected confirmation code/))
 check('镜像预览必须前台运行', () => throws(() => validateSync({ ...base, delete_extra: true, dry_run: true, run_in_background: true }), /Run previews in the foreground/))

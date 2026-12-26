@@ -18,6 +18,7 @@ import { changeAuth, externalAuth, hostOptions, jumpChain, manualProbe, selectHo
 import { createIdentityManager, deployScript, generateKey, managedKeys, checkManagedKey, revokeScript } from './lib/identity.js'
 import { batchDestinations, copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
 import { createSync, syncFields, validateSync } from './lib/rsync.js'
+import { createSyncDispatcher } from './lib/sync-group.js'
 import { openTerminal } from './lib/terminal.js'
 import { Audit, LiveOutput, runBatch } from './lib/operations.js'
 import { registerSshJob } from './lib/background.js'
@@ -1258,7 +1259,7 @@ export function apply(ctx, config = {}) {
   }
   ctx.effect(() => ctx.tools.register(registerTool(runTool)))
 
-  const sync = createSync(config)
+  const sync = createSync(config, vault)
   const transferOne = async (args, exec) => {
     const record = await requireHost(args.host)
     validateSync(args)
@@ -1291,7 +1292,10 @@ export function apply(ctx, config = {}) {
       }
     }
     const sudoResolved = wantsSudo ? await resolveSudoPassword(record) : { value: undefined }
-    const spec = rsync ? { ...connection, local, args, owner: exec.agent?.id } : {
+    const spec = rsync ? {
+      ...connection, local, args, owner: exec.agent?.id, syncBatch: exec.syncBatch,
+      timeoutMs: exec.syncJob && args.timeoutMs === undefined ? 0 : connection.timeoutMs,
+    } : {
       uploadProgress: args.upload_progress === true,
       expectedBytes: args.expected_bytes, resume: args.resume === true, retries: args.retries, limitKbps: args.limit_kbps, verify: args.verify ?? (args.resume === true),
       sftpExecutable: config.sftpExecutable ?? 'sftp',
@@ -1310,7 +1314,7 @@ export function apply(ctx, config = {}) {
       shell: args.shell,
     }
     const operation = rsync
-      ? ['rsync', args.direction, args.delete_extra ? 'mirror' : 'merge', args.dry_run ? 'preview' : 'apply'].join(':')
+      ? ['rsync', args.direction, args.delete_extra ? 'mirror' : 'merge', exec.syncBatch?.phase ?? (args.dry_run ? 'preview' : 'apply')].join(':')
       : args.direction
     const runner = (options) => audit.track('ssh_transfer', record.alias, operation, exec.agent?.id,
       () => rsync ? sync(options) : transferFile(options))
@@ -1347,16 +1351,17 @@ export function apply(ctx, config = {}) {
     return { ok: result.exitCode === 0 && !result.timedOut, text }
   }
 
+  const dispatchSync = createSyncDispatcher({ vault, transferOne, jobs: () => ctx.get('jobs'), maxOutputBytes })
   ctx.effect(() => ctx.tools.register(registerTool({
     name: 'ssh_transfer',
     terminal: true,
     presentCall: (args) => terminalCall(
-      `${args.method === 'rsync' ? 'rsync' + (args.dry_run ? ' --dry-run' : '') + (args.delete_extra ? ' --delete-after' : '') : args.resume ? 'sftp' : 'scp'} ${args.direction === 'upload' ? `${args.local} → ${args.remote}` : `${args.remote} → ${args.local}`}`,
+      `${args.method === 'rsync' ? 'rsync' + (args.dry_run ? ' --dry-run' : '') + (args.delete_extra ? ' --delete-after' : '') : args.resume ? 'sftp' : 'scp'} ${args.direction === 'bidirectional' ? `${args.local} ↔ ${args.remote}` : args.direction === 'upload' ? `${args.local} → ${args.remote}` : `${args.remote} → ${args.local}`}`,
       args.host ?? args.hosts?.join(', ') ?? args.tag,
     ),
     presentResult: (_args, result) => terminalResult(result),
-    description: 'Use method=rsync for block deltas and one-way sync. With recursive=true it merges directory contents, keeping extra files by default. Use dry_run to preview. '
-      + 'Choose one of host, hosts, tag. Batch uploads send one local source to each host. Batch downloads require {host} in local, e.g. "logs/{host}/app.log". Batches are foreground only. '
+    description: 'Use method=rsync for block deltas. Two-way directory sync uses direction=bidirectional, recursive=true and dry_run=true. For multiple hosts give each a separate directory such as work/{host}. Resolve conflicts, preview again, then obtain approval before confirm_sync. Background preview and execution use job_output. '
+      + 'Choose one of host, hosts, tag. Batch uploads send one local source to each host. Batch downloads require {host} in local, e.g. "logs/{host}/app.log". One-way batches are foreground only. '
       + 'Relative local paths resolve against the session working directory. The host is addressed by vault alias, '
       + 'and the connection address, account, and password come from the encrypted vault.',
     parameters: {
@@ -1370,8 +1375,8 @@ export function apply(ctx, config = {}) {
         },
         direction: {
           type: 'string',
-          enum: ['upload', 'download'],
-          description: 'upload sends the local path to the host; download fetches the remote path to this machine.',
+          enum: ['upload', 'download', 'bidirectional'],
+          description: 'upload sends local files, download fetches remote files, bidirectional reconciles two existing directories using rsync and a saved baseline.',
         },
         local: {
           type: 'string',
@@ -1440,7 +1445,9 @@ export function apply(ctx, config = {}) {
       },
       required: ['direction', 'local', 'remote'],
     },
-    execute: (args, exec) => runSelected(args, exec, transferOne, (aliases) => batchDestinations(args, aliases)),
+    execute: (args, exec) => args.direction === 'bidirectional'
+      ? dispatchSync(args, exec)
+      : runSelected(args, exec, transferOne, (aliases) => batchDestinations(args, aliases)),
   })))
 
   // ————————————————————————————————————————————————————————————

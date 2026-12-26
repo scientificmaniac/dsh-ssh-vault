@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-vault",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "type": "module",
   "description": "Encrypted SSH and FTP site vault with model-facing SSH / FTP / FTPS / SFTP tools for the DeepSeek Harness — Windows only",
   "os": [
@@ -40,6 +40,7 @@
     "test:live:windows": "node test/live-windows.mjs",
     "test:live:ftp": "node test/live-ftp.mjs",
     "test:live:settings": "node test/live-settings-site.mjs",
+    "test:live:sync": "node test/live-2.8.0.mjs",
     "test:self": "node test/selftest.mjs"
   },
   "exports": {

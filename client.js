@@ -73,10 +73,12 @@ window.__ModuleLoader__.load({
         deploy: '部署公钥并测试登录',
         chooseKey: '选择已有密钥',
         previousKey: '要替换的旧密钥',
-        pendingKey: '新密钥已验证，旧公钥待清理。请输入新密钥口令，再继续清理。',
+        cleanupBadge: '旧公钥待清理',
+        pendingKey: '新密钥已验证，旧密钥仍可能登录。请输入新密钥口令，重新验证后清理旧公钥。',
+        cleanupPrompt: '确认重新验证新密钥并清理下方旧指纹对应的授权？请保留独立的备用登录方式。',
         retryRotation: '重新验证并清理旧公钥',
         dismiss: '仅清除待办',
-        dismissPrompt: '只清除本地待办，不修改远端授权或切回旧密钥。已确认远端状态？',
+        dismissPrompt: '清除待办后，旧密钥仍可能登录服务器。此操作不会撤销旧公钥，也不会切回旧密钥。已独立核实远端授权并确认清除提醒？',
         dismissed: '已清除本地待办，远端未改动。',
         rotate: '验证新密钥并轮换',
         rotatePrompt: '确认先部署并验证新密钥，再移除下方旧指纹对应的公钥？若正在用旧密钥登录，将保存新密钥及其口令。',
@@ -262,10 +264,12 @@ window.__ModuleLoader__.load({
         deploy: 'Deploy public key and test login',
         chooseKey: 'Select an existing key',
         previousKey: 'Old key to replace',
-        pendingKey: 'New key verified. Enter its passphrase to retry old key cleanup.',
+        cleanupBadge: 'Old key cleanup pending',
+        pendingKey: 'The old key may still grant access. Enter the replacement passphrase to verify it again and finish cleanup.',
+        cleanupPrompt: 'Verify the replacement again and remove the old authorization below? Keep an independent backup login.',
         retryRotation: 'Verify again and finish cleanup',
         dismiss: 'Dismiss reminder',
-        dismissPrompt: 'Clear the local reminder without changing remote access or switching credentials back? Check the remote state first.',
+        dismissPrompt: 'The old key may still grant access after dismissal. This only clears the reminder. Have you independently checked remote authorization and confirmed dismissal?',
         dismissed: 'Reminder dismissed. Remote access unchanged.',
         rotate: 'Verify and rotate',
         rotatePrompt: 'Deploy and verify the new key, then remove the old public key below? If the old key is active, the new key and passphrase will be saved.',
@@ -1326,11 +1330,13 @@ window.__ModuleLoader__.load({
         setManaged(result.value)
         const cleanup = result.value.find((key) => key.pendingOldFingerprint)
         if (cleanup) { setPair(cleanup); setOld(cleanup.pendingOldFingerprint) }
+        return !!cleanup
       }
       const select = (key) => { setPair(key); setOld(''); setOutcome(''); setMessage('') }
       const request = async (action, fingerprint) => {
         const rotate = action === 'rotate'
-        if (fingerprint && !window.confirm([t(action + 'Prompt'), alias, fingerprint, ...(rotate || action === 'dismiss' ? [t('previousKey'), oldFingerprint] : [])].join('\n'))) return
+        const prompt = rotate && pending ? 'cleanupPrompt' : action + 'Prompt'
+        if (fingerprint && !window.confirm([t(prompt), alias, fingerprint, ...(rotate || action === 'dismiss' ? [t('previousKey'), oldFingerprint] : [])].join('\n'))) return
         setBusy(true)
         setMessage('')
         setOutcome('')
@@ -1342,13 +1348,13 @@ window.__ModuleLoader__.load({
         setBusy(false)
         if (!result.ok) {
           setMessage(result.error)
-          if (rotate) await refreshKeys()
+          if (rotate && await refreshKeys()) await reload()
         } else if (action === 'generate') { select(result.value); setManaged((items) => [...items, result.value]) }
         else if (login) {
           setPassphrase('')
           if (rotate || action === 'dismiss') { setOld(''); await refreshKeys() }
           setOutcome(t(action === 'dismiss' ? 'dismissed' : rotate ? 'rotated' : action === 'revoke' ? 'revoked' : 'verified'))
-          if (result.value.switched || action === 'dismiss') await reload()
+          if (rotate || action === 'dismiss') await reload()
         } else setKeys(result.value)
       }
       useEffect(() => {
@@ -1367,7 +1373,7 @@ window.__ModuleLoader__.load({
         keys?.scanned.length ? h('p', { style: S.hint }, t('verifyHint')) : null,
         keys?.scanned.map((entry) => row(entry, 'trust')),
         h('details', pending ? { open: true } : null, h('summary', { style: { cursor: 'pointer' } }, t('keyPair')),
-          h('p', { style: S.hint }, pending ? t('pendingKey') : t('keyHint')),
+          h('p', { style: pending ? S.badText : S.hint }, pending ? t('pendingKey') : t('keyHint')),
           h('div', { style: S.row },
             h('select', { style: S.button, value: type, onChange: (e) => setType(e.target.value) },
               h('option', { value: 'ed25519' }, 'Ed25519'), h('option', { value: 'rsa' }, 'RSA 3072')),
@@ -1644,6 +1650,7 @@ window.__ModuleLoader__.load({
       const formHandlers = {
         onDone: async () => {
           setForm(null)
+          setIdentity(null)
           // aliasKey changes after save. Let the automatic pass honor manualProbe.
           await load()
         },
@@ -1763,6 +1770,7 @@ window.__ModuleLoader__.load({
                       title: healthTitle(health[host.alias], t),
                     }),
                     h('span', { style: S.alias }, host.alias),
+                    host.pendingCleanup ? h('strong', { style: S.badText }, t('cleanupBadge')) : null,
                     ...authBadges(host, t).map((badge, index) => h('span', { key: index, style: S.badge }, badge)),
                     host.updatedAt ? h('span', { style: { ...S.badge, borderColor: 'transparent' } }, `${t('updatedAt')} ${String(host.updatedAt).slice(0, 19).replace('T', ' ')}`) : null),
                   h('div', { style: S.kv },
@@ -1793,7 +1801,7 @@ window.__ModuleLoader__.load({
                       test.detail ? h('pre', { style: S.pre }, test.detail) : null,
                       test.notes && test.notes.length > 0 ? h('pre', { style: S.pre }, test.notes.join('\n')) : null)
                     : null),
-                identity === host.alias ? h(IdentityPanel, { key: host.updatedAt, alias: host.alias, reload: load }) : null,
+                identity === host.alias ? h(IdentityPanel, { key: host.alias, alias: host.alias, reload: load }) : null,
                 isEditing(host) ? h(HostForm, { record: host, ...formHandlers }) : null)
             }),
         // 日志开关放在列表之后：它是排查手段，日常管理主机时不该抢占视线。
@@ -1868,7 +1876,7 @@ window.__ModuleLoader__.load({
         return `ssh_tunnel ${action}${host}${forwards}`
       }
       if (call.name === 'ssh_transfer') {
-        const arrow = call.args.direction === 'upload' ? '→' : '←'
+        const arrow = call.args.direction === 'bidirectional' ? '↔' : call.args.direction === 'upload' ? '→' : '←'
         const method = call.args.method === 'rsync'
           ? 'rsync' + (call.args.dry_run ? ' --dry-run' : '') + (call.args.delete_extra ? ' --delete-after' : '')
           : call.args.resume ? 'sftp' : 'scp'

@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.7.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-2.8.0-informational.svg)](package.json)
 [![Tests](https://img.shields.io/badge/test-1201%20checks-brightgreen.svg)](test)
 
 </div>
@@ -121,9 +121,9 @@ Conventions for `ssh_run`:
 
 - Select one of `host`, `hosts` or `tag` in `ssh_run`, `ssh_transfer` and `ssh_probe`. Foreground batches support 64 hosts with `concurrency` from 1 to 8 (default 4). Set `jump` to a saved alias for up to eight hops. Settings supports search and a preview of literal OpenSSH Host entries.
 - Start `ssh_tunnel` with `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]` for local, SOCKS and reverse forwarding. Tunnels started with `persist: true` restore automatically after plugin reload or unlock; stop removes the definition. Other tunnels do not survive reload. Check [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) for reverse listener exposure. A persistent tunnel keeps the same ID when created, paused, resumed, reloaded or stopped. Restoring its backup into another vault assigns a new ID, so call `list` first. The paused ID can then be used directly for both `resume` and `stop`.
-- `ssh_transfer` supports batch upload and download with an independent result per host. Batch uploads share one source. Give each download its own destination, e.g. `{"tag":"lab","direction":"download","remote":"/tmp/app.log","local":"logs/{host}/app.log","verify":true}`. Conflicting names fail before the batch starts. Batches run in the foreground.
+- `ssh_transfer` supports batch upload and download with an independent result per host. Batch uploads share one source. Give each download its own destination, e.g. `{"tag":"lab","direction":"download","remote":"/tmp/app.log","local":"logs/{host}/app.log","verify":true}`. Conflicting names fail before the batch starts. One-way batches run in the foreground. Two-way sync also supports background jobs.
 - Single-file `resume: true` reads and checks the existing prefix before writing, then verifies the whole file by SHA-256 by default. A damaged prefix, or a download destination larger than its source, is rejected before any data is copied. Use exact paths without sudo and keep remote verification available. Downloads show average speed, plus percentage and ETA when total size is known. Uploads report source size by default. `expected_bytes` is only a total-size estimate for progress, not integrity verification; verified SSH download resumes obtain the total automatically. Use `expected_sha256` for individual `ftp` downloads.
-- For single-file `ssh_transfer` uploads, set `upload_progress: true` and specify the exact destination filename. After one second each attempt opens at most one extra SSH session to sample remote size once per second for up to 3600 samples. Estimates of percentage, average speed and ETA require POSIX `stat` or Windows PowerShell. Preallocation, caching and existing files can distort estimates. Sampling failures leave the copy running. Use the transfer result and optional digest for confirmation. The three authentication modes below disable sampling on both targets and jump hosts.
+- For single-file `ssh_transfer` uploads, set `upload_progress: true` and specify the exact destination filename. Live previews start sampling after about 250 ms using at most one extra SSH session per attempt. The first 12 samples run about 250 ms apart, then about once a second, up to 3600 samples. POSIX requires `stat` and Windows requires PowerShell. Fast transfers may finish before the first sample. The final result retains a copy summary. Preallocation, caching and existing files can distort estimates. A completed copy can still fail verification or installation. The three authentication modes below disable sampling on both targets and jump hosts.
 - Settings can generate keys, deploy a public key to a POSIX host after confirmation and verify login. The original authentication remains active. Keys newly generated and registered in this version stay bound to the vault and account, remain deployable after restart, and can be rotated or revoked after confirmation (see “Managing login keys on POSIX hosts” below). Earlier unregistered keys remain usable by path. `localTerminal: true` enables a separate Windows terminal. Close it manually even after vault lock.
 - **Operation audit** can be enabled or disabled in Settings. Query the latest 50 events matching an exact alias and export those results as JSONL. Records contain metadata such as tool, alias, operator, action, duration and result — not command output, passwords or key material. Coverage includes commands, probes, transfers, site operations, tunnel start/reload/resume/stop, and settings actions such as key management, backup/restore and password changes. The `audit` option sets the initial default; Settings saves your choice in `audit/settings.json`. Disabling records no new events and keeps existing log files, but Settings and `ssh_hosts` queries return no history until you re-enable it. New vaults support `keyProtection: "passphrase"` and positive `idleLockMs`.
 - **Export SSH config** asks for confirmation and writes OpenSSH `Host` entries with plaintext addresses, users, ports, jumps and connection options. It omits passwords, key paths, certificates, fingerprints and arbitrary extra options. It is not a complete ready-to-use client configuration: configure authentication and trust separately and export the hosts referenced as jump aliases.
@@ -132,7 +132,15 @@ Conventions for `ssh_run`:
 
 ### rsync delta transfers and one-way directory sync
 
-Choose `method: "rsync"` in `ssh_transfer`. Install a recent rsync supporting `--mkpath` locally (Cygwin or MSYS2) and on the POSIX SSH server. Omit `rsyncExecutable` to use `rsync` from PATH, or set it to a trusted absolute `rsync.exe` path. Set `rsyncPathStyle` to `cygwin` (default) or `msys`.
+Choose `method: "rsync"` in `ssh_transfer`. Install rsync locally (Cygwin or MSYS2) and on the POSIX SSH server. Omit `rsyncExecutable` to use `rsync` from PATH, or set it to a trusted absolute `rsync.exe` path. Set `rsyncPathStyle` to `cygwin` (default) or `msys`.
+
+The 2.8.0 real-target checks paired MSYS2 rsync 3.5.2 on the local Windows 10 host with stock rsync 3.1.2 on CentOS 7.9. Bidirectional preview, confirmed sync, encrypted text-ancestor storage, automatic merging, background jobs and multi-host batches all succeeded on that pair. The earlier 2.7.0 one-way checks used rsync 3.5.2 on both sides, when stock CentOS 3.1.2 rejected `--mkpath`. This round did not separately retest the three compatibility switches below. Native Windows targets remain unsupported.
+
+| Plugin configuration | Parent directory creation |
+| --- | --- |
+| Omit `rsyncMkpath` | Try `--mkpath` first. Retry once in compatibility mode only for an explicit unsupported-option error. Interactive authentication and confirmed mirrors never switch automatically. |
+| `rsyncMkpath: false` | Use compatibility mode directly. Uploads run `mkdir -p` in the remote POSIX shell. Downloads create local parents. Previews create nothing. If an older version cannot preview missing parents, prepare them first. |
+| `rsyncMkpath: true` | Require `--mkpath` and fail if unsupported. |
 
 When `sshExecutable` is omitted and `rsyncExecutable` is an absolute path, the plugin automatically uses `ssh.exe` from the same directory; if that file is absent, the transfer fails with an explicit error. When using rsync from PATH or a build without a sibling `ssh.exe`, set `sshExecutable` to a compatible absolute executable. To explicitly use Windows system OpenSSH, set `sshExecutable: "ssh"`. Missing dependencies fail without an SCP fallback.
 
@@ -144,7 +152,58 @@ Review the preview, then set `dry_run: false`. Recursive sync merges directory c
 
 - Size and modification time select changes by default. Changed files use block deltas. `checksum: true` compares contents. Choose `conflict` from `source` (default), `skip_newer` and `skip_existing`. `resume: true` retains `.dsh-rsync-partial/` for reuse. Bandwidth limits, retries and single-host background jobs are supported.
 - For mirror deletion, preview with `delete_extra: true` and `dry_run: true`. After explicit user approval, repeat with `dry_run: false` and the returned `confirm_delete`. The single-use code expires after five minutes. The plan is rechecked before applying. Use one foreground host without retries. Avoid concurrent changes. Deletion has no automatic rollback.
-- Regular files and directories only. Symlinks are skipped. Omit sudo, verify, EOL conversion, permission options and upload_progress. No two-way conflict reconciliation.
+- One-way transfers copy regular files and directories and skip symlinks. Omit sudo, verify, EOL conversion, permission options and upload_progress. The root `.dsh-sync-backups/` directory is reserved for two-way sync and excluded from one-way mirrors.
+
+### Bidirectional directories and file conflicts
+
+Start with a read-only `ssh_transfer` preview. Both directories must exist.
+
+```json
+{"host":"lab","method":"rsync","direction":"bidirectional","recursive":true,"local":"./work","remote":"/srv/work","dry_run":true,"exclude":[".git/","node_modules/","*.log"]}
+```
+
+The first sync combines files unique to either side. Later syncs compare SHA-256 content against the last verified common baseline. A one-sided edit travels to the other side. Equal content is skipped regardless of timestamps.
+
+| Plan entry | How to proceed |
+| --- | --- |
+| `upload` or `download` | Review the direction and relative path. Empty directories are merged. Directory deletions do not propagate. |
+| `different initial files` or `both edited` | The default `conflict: "manual"` requires `local`, `remote` or `skip` per file. Set `conflict` to `prefer_local`, `prefer_remote` or `skip` for a general policy. |
+| `deleted` or `deleted vs edited` | Choose the surviving side to restore the missing copy. Choose `archive` to move the survivor to backup and leave the file absent from both working trees. Use `skip` to defer. |
+| File vs directory, Windows name collision or link | Resolve the naming issue or exclude the entry before syncing. |
+
+For example, if both sides edited `docs/plan.md` and the local side deleted `old.txt`, add the following field to the original preview to keep the local document and archive the remaining remote file. Use exact paths from the plan.
+
+```json
+{"resolutions":[{"path":"docs/plan.md","keep":"local"},{"path":"old.txt","keep":"archive"}]}
+```
+
+Preview again. Once all conflicts have a choice, review the plan and obtain approval. Repeat with `dry_run: false` and the returned `confirm_sync` code within five minutes. Keep all other options unchanged. Each code works once. Confirm the first baseline even when both trees match. Changes after preview invalidate the plan. Skipped conflicts keep their previous common digest.
+
+#### Multiple hosts and background jobs
+
+This example previews two independent pairs in the background using existing `work/lab-a` and `work/lab-b` directories. You can replace `hosts` with `"tag":"lab"`. Each host uses its own history and directory. Files do not propagate between hosts. Use `{host}` as a complete directory component.
+
+```json
+{"hosts":["lab-a","lab-b"],"method":"rsync","direction":"bidirectional","recursive":true,"local":"./work/{host}","remote":"/srv/work","exclude":[".git/","node_modules/",".env"],"conflict":"merge_text","concurrency":2,"dry_run":true,"run_in_background":true}
+```
+
+1. Read progress and plans with `job_output`. Cancel with `job_kill`. Single-host preview and apply can also run in the background. Jobs depend on the current host process. Preview again after a restart.
+2. Resolve conflicts per host and path, e.g. `"resolutions":[{"host":"lab-a","path":"config.ini","keep":"remote"}]`. Preview again. A single batch code is issued only after all hosts succeed without unresolved conflicts.
+3. After approval set `dry_run` to `false` and provide `confirm_sync`. The plugin rechecks all hosts before writing, then verifies each pair again before applying. Changes to membership, plan options or content require another preview. Failure or cancellation during execution does not undo completed pairs.
+
+#### Three-way text merge
+
+Choose `conflict: "merge_text"` from the first sync to save eligible common text in the encrypted local vault. The plugin compares each side's edits against that version. Non-overlapping line changes appear as `merge` in the preview and reach both sides after approval. Review the resulting application logic separately.
+
+Missing ancestors, overlapping changes, deletions, binary files and files beyond the limits remain manual conflicts. No conflict markers are written. Explicit file choices take precedence. Existing digest-only history cannot reconstruct earlier text. Complete a sync with text merge enabled to establish a common version.
+
+Ambiguous edits involving repeated lines require manual choices. Limits are 64 KiB and 2,000 lines per UTF-8 file, 1 MiB of text per pair, 64 merge attempts per pass and 16 MiB of total sync history. The last 8 MiB is reserved for digest records. Exclude files whose contents should not be retained. Syncs without `merge_text` store only digests.
+
+**Recovery and limits**
+
+- Prior versions are retained on the receiver under `.dsh-sync-backups/<run>/replaced/`. Text merges preserve originals on both sides. Archived files go under `archived/`. Keep these folders private, especially under web roots. Avoid concurrent edits. Interrupted operations can leave partial changes. Inspect backups and preview again. Each baseline advances only after verification.
+- The encrypted local vault stores baselines by host, roots and exclusions. Changing exclusions selects a different baseline. Vault exports omit baselines. Two-way excludes match basenames with `*` wildcards. A trailing slash also matches files with the same name.
+- Use rsync on both ends and POSIX `sh`, `find` and `sha256sum` or `shasum` on the server. Use a canonical absolute remote path. Each tree is limited to 10,000 entries, with separate inventory and preview size limits. Scans, transfers and verification use separate SSH connections. Even background jobs may require repeated authentication, hardware key interaction or a valid ticket. Omit `delete_extra`, `resume` and retries. Increase `timeoutMs` for larger trees.
 
 ### Additional SSH host authentication modes
 
@@ -153,6 +212,8 @@ Verify and trust the host fingerprint independently before selecting these modes
 - **Keyboard-interactive / OTP** requires a direct connection. Use manual terminal login or bind a trusted local OpenSSH Askpass executable to the exact alias, host, port and user in plugin configuration as shown below. The helper must validate the origin and prompt, can read `DSH_SSH_ALIAS` and returns its answer on stdout. Keep codes out of tool arguments and logs. The plugin does not generate codes or approve push requests.
 - **FIDO2 / SSH Agent** allows only OpenSSH SK Ed25519 and SK ECDSA keys. Configure the key and agent first. Touch may be required. Enrollment and PIN collection are external.
 - **GSSAPI / Kerberos** uses an existing ticket with credential delegation disabled. Both OpenSSH and the server must support this method.
+
+The 2.7.0 login checks used an isolated PAM endpoint and a test Askpass helper. Physical OTP and FIDO2 devices and enterprise Kerberos tickets still need validation in their respective environments. Supply your own trusted helper for the example below.
 
 ```yaml
 config:
@@ -355,7 +416,7 @@ Host-side services are reached through `ctx.inject` as optional dependencies; a 
 | --- | --- |
 | `ssh_hosts` | `action` required (list / show / add / update / remove / known / scan / trust / forget / audit); `reveal` controls whether address and account are masked |
 | `ssh_run` | `host` / `hosts` / `tag` + `command` / `wait_for`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
-| `ssh_transfer` | `host` / `hosts` / `tag`, `direction`, `local`, `remote`, `concurrency`, `recursive`, `flatten`, `verify`, `resume`, `limit_kbps`, `retries`, `expected_bytes` |
+| `ssh_transfer` | `host` / `hosts` / `tag`, `direction`, `local`, `remote`, `concurrency`, `recursive`, `flatten`, `verify`, `resume`, `limit_kbps`, `retries`, `expected_bytes`, `method`, `dry_run`, `conflict`, `resolutions`, `confirm_sync` |
 | `ssh_probe` | `host` / `hosts` / `tag`, `concurrency`, `timeoutMs`, `bindAddress`, `shell` |
 | `ssh_tunnel` | `action` (start / list / resume / stop), `host`, `forwards`, `persist`, `id` |
 | `ftp_sites` / `ftp` | FTP / FTPS / SFTP |
