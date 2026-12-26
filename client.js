@@ -57,6 +57,7 @@ window.__ModuleLoader__.load({
         jump: '跳板主机别名',
         direct: '留空直连',
         compression: '启用压缩',
+        externalHint: '需预先信任主机指纹。OTP 仅支持直连，需配置本地应答程序或在交互终端输入。FIDO2 需已加载的安全密钥，Kerberos 需有效票据。',
         strict: '只连接已信任指纹的主机',
         identity: '指纹与密钥',
         stored: '已保存的主机指纹',
@@ -72,6 +73,11 @@ window.__ModuleLoader__.load({
         deploy: '部署公钥并测试登录',
         chooseKey: '选择已有密钥',
         previousKey: '要替换的旧密钥',
+        pendingKey: '新密钥已验证，旧公钥待清理。请输入新密钥口令，再继续清理。',
+        retryRotation: '重新验证并清理旧公钥',
+        dismiss: '仅清除待办',
+        dismissPrompt: '只清除本地待办，不修改远端授权或切回旧密钥。已确认远端状态？',
+        dismissed: '已清除本地待办，远端未改动。',
         rotate: '验证新密钥并轮换',
         rotatePrompt: '确认先部署并验证新密钥，再移除下方旧指纹对应的公钥？若正在用旧密钥登录，将保存新密钥及其口令。',
         revoke: '撤销此公钥',
@@ -240,6 +246,7 @@ window.__ModuleLoader__.load({
         jump: 'Jump host alias',
         direct: 'Leave blank for direct access',
         compression: 'Enable compression',
+        externalHint: 'Trust the host key first. OTP requires a direct connection and a configured helper or manual terminal input. FIDO2 requires a loaded security key, Kerberos a valid ticket.',
         strict: 'Require a trusted host key',
         identity: 'Fingerprints and keys',
         stored: 'Saved host fingerprints',
@@ -255,6 +262,11 @@ window.__ModuleLoader__.load({
         deploy: 'Deploy public key and test login',
         chooseKey: 'Select an existing key',
         previousKey: 'Old key to replace',
+        pendingKey: 'New key verified. Enter its passphrase to retry old key cleanup.',
+        retryRotation: 'Verify again and finish cleanup',
+        dismiss: 'Dismiss reminder',
+        dismissPrompt: 'Clear the local reminder without changing remote access or switching credentials back? Check the remote state first.',
+        dismissed: 'Reminder dismissed. Remote access unchanged.',
         rotate: 'Verify and rotate',
         rotatePrompt: 'Deploy and verify the new key, then remove the old public key below? If the old key is active, the new key and passphrase will be saved.',
         revoke: 'Revoke public key',
@@ -639,10 +651,12 @@ window.__ModuleLoader__.load({
      * @param t - 当前语言的取词函数。
      * @returns 徽章文字数组。
      */
+    const externalAuth = { 'keyboard-interactive': 'Keyboard-interactive / OTP', fido: 'FIDO2 / SSH Agent', gssapi: 'GSSAPI / Kerberos' }
     function authBadges(host, t) {
       const badges = []
       if (host.authType === 'key') badges.push(t('keyBadge'))
       else if (host.authType === 'agent') badges.push(t('agentBadge'))
+      else if (externalAuth[host.authType]) badges.push(externalAuth[host.authType])
       else if (host.hasPassword) badges.push(t('passwordBadge'))
       else badges.push(t('noPasswordBadge'))
       if (host.hasSudoPassword) badges.push(t('sudoBadge'))
@@ -727,7 +741,7 @@ window.__ModuleLoader__.load({
           port: Number(port),
           username: username.trim(),
           authType, jump: jump.trim(), compression,
-          hostKeyPolicy: strict ? 'strict' : 'accept-new',
+          hostKeyPolicy: externalAuth[authType] || strict ? 'strict' : 'accept-new',
           shell,
           description,
           tags: tags.split(',').map((tag) => tag.trim()).filter((tag) => tag.length > 0),
@@ -778,12 +792,15 @@ window.__ModuleLoader__.load({
             t('authKey')),
           h('label', { style: S.row },
             h('input', { type: 'radio', checked: authType === 'agent', onChange: () => setAuthType('agent') }),
-            'SSH Agent')),
+            'SSH Agent'),
+          ...Object.entries(externalAuth).map(([mode, label]) => h('label', { key: mode, style: S.row },
+            h('input', { type: 'radio', checked: authType === mode, onChange: () => setAuthType(mode) }), label))),
+        externalAuth[authType] ? h('p', { style: S.hint }, t('externalHint')) : null,
 
         authType === 'password'
           ? h(Field, { label: t('password'), hint: existing && existing.hasPassword ? t('passwordKeep') : undefined },
             h('input', { style: S.input, type: 'password', value: password, autoComplete: 'new-password', onChange: (e) => setPassword(e.target.value) }))
-          : authType === 'agent' ? null : h('div', { style: S.fields },
+          : authType !== 'key' ? null : h('div', { style: S.fields },
             h(Field, { label: t('keyUpload'), hint: `${t('keyUploadHint')}　${t('keyAcceptHint')}` },
               // 原生 file input 自带边框与内边距，塞进 28px 的输入框里就会像截图那样错位。
               // 隐藏它、用自己的按钮当触发器，高度与圆角便与其它控件一致。
@@ -837,7 +854,7 @@ window.__ModuleLoader__.load({
             h('input', { style: S.input, value: tags, onChange: (e) => setTags(e.target.value) }))),
 
         h('div', { style: S.row },
-          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: strict, onChange: (e) => setStrict(e.target.checked) }), t('strict')),
+          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: !!externalAuth[authType] || strict, disabled: !!externalAuth[authType], onChange: (e) => setStrict(e.target.checked) }), t('strict')),
           h('label', { style: S.row }, h('input', { type: 'checkbox', checked: compression, onChange: (e) => setCompression(e.target.checked) }), t('compression'))),
         error.length > 0 ? h('div', { style: S.error }, error) : null,
         h('div', { style: S.row },
@@ -1302,33 +1319,41 @@ window.__ModuleLoader__.load({
       const [managed, setManaged] = useState([])
       const [oldFingerprint, setOld] = useState('')
       const [outcome, setOutcome] = useState('')
+      const pending = managed.find((entry) => entry.pendingOldFingerprint)
+      const refreshKeys = async () => {
+        const result = await call('manageKey', { action: 'list', alias }, t)
+        if (!result.ok) { setMessage(result.error); return }
+        setManaged(result.value)
+        const cleanup = result.value.find((key) => key.pendingOldFingerprint)
+        if (cleanup) { setPair(cleanup); setOld(cleanup.pendingOldFingerprint) }
+      }
       const select = (key) => { setPair(key); setOld(''); setOutcome(''); setMessage('') }
       const request = async (action, fingerprint) => {
         const rotate = action === 'rotate'
-        if (fingerprint && !window.confirm([t(action + 'Prompt'), alias, fingerprint, ...(rotate ? [t('previousKey'), oldFingerprint] : [])].join('\n'))) return
+        if (fingerprint && !window.confirm([t(action + 'Prompt'), alias, fingerprint, ...(rotate || action === 'dismiss' ? [t('previousKey'), oldFingerprint] : [])].join('\n'))) return
         setBusy(true)
         setMessage('')
         setOutcome('')
-        const login = ['generate', 'deploy', 'rotate', 'revoke'].includes(action)
+        const login = ['generate', 'deploy', 'rotate', 'revoke', 'dismiss'].includes(action)
         const result = await call(login ? 'manageKey' : 'identity', {
-          action, alias, fingerprint, confirm: !!fingerprint, ...(rotate ? { oldFingerprint } : {}),
-          ...(login && action !== 'revoke' ? { type, passphrase } : {}),
+          action, alias, fingerprint, confirm: !!fingerprint, ...(rotate || action === 'dismiss' ? { oldFingerprint } : {}),
+          ...(login && !['revoke', 'dismiss'].includes(action) ? { type, passphrase } : {}),
         }, t)
         setBusy(false)
-        if (!result.ok) setMessage(result.error)
-        else if (action === 'generate') { select(result.value); setManaged((items) => [...items, result.value]) }
+        if (!result.ok) {
+          setMessage(result.error)
+          if (rotate) await refreshKeys()
+        } else if (action === 'generate') { select(result.value); setManaged((items) => [...items, result.value]) }
         else if (login) {
           setPassphrase('')
-          setOutcome(t(rotate ? 'rotated' : action === 'revoke' ? 'revoked' : 'verified'))
-          if (result.value.switched) await reload()
+          if (rotate || action === 'dismiss') { setOld(''); await refreshKeys() }
+          setOutcome(t(action === 'dismiss' ? 'dismissed' : rotate ? 'rotated' : action === 'revoke' ? 'revoked' : 'verified'))
+          if (result.value.switched || action === 'dismiss') await reload()
         } else setKeys(result.value)
       }
       useEffect(() => {
         request('known')
-        call('manageKey', { action: 'list', alias }, t).then((result) => {
-          if (result.ok) setManaged(result.value)
-          else setMessage(result.error)
-        })
+        refreshKeys()
       }, [alias])
       const row = (entry, action) => h('div', { style: S.row, key: action + entry.fingerprint },
         h('code', { style: { overflowWrap: 'anywhere' } }, entry.type + ' ' + entry.fingerprint),
@@ -1341,24 +1366,28 @@ window.__ModuleLoader__.load({
         keys?.known.map((entry) => row(entry, 'forget')),
         keys?.scanned.length ? h('p', { style: S.hint }, t('verifyHint')) : null,
         keys?.scanned.map((entry) => row(entry, 'trust')),
-        h('details', null, h('summary', { style: { cursor: 'pointer' } }, t('keyPair')),
-          h('p', { style: S.hint }, t('keyHint')),
+        h('details', pending ? { open: true } : null, h('summary', { style: { cursor: 'pointer' } }, t('keyPair')),
+          h('p', { style: S.hint }, pending ? t('pendingKey') : t('keyHint')),
           h('div', { style: S.row },
             h('select', { style: S.button, value: type, onChange: (e) => setType(e.target.value) },
               h('option', { value: 'ed25519' }, 'Ed25519'), h('option', { value: 'rsa' }, 'RSA 3072')),
             h('input', { style: { ...S.input, flex: 1 }, type: 'password', autoComplete: 'new-password', placeholder: t('passphrase'),
               value: passphrase, onChange: (e) => setPassphrase(e.target.value) }),
-            h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('generate') }, t('generate'))),
-          managed.length ? h('select', { style: S.input, disabled: busy, value: pair?.fingerprint ?? '',
+            h('button', { style: S.button, disabled: busy || !!pending || !passphrase, onClick: () => request('generate') }, t('generate'))),
+          managed.length && !pending ? h('select', { style: S.input, disabled: busy, value: pair?.fingerprint ?? '',
             onChange: (e) => { setPassphrase(''); select(managed.find((entry) => entry.fingerprint === e.target.value)) } },
             h('option', { value: '' }, t('chooseKey')),
             ...managed.map((entry) => h('option', { key: entry.fingerprint, value: entry.fingerprint }, entry.fingerprint))) : null,
           pair ? h('div', null,
             h('pre', { style: { ...S.pre, overflowWrap: 'anywhere' } }, [pair.privateKeyPath, pair.fingerprint, pair.publicKey].join('\n')),
-            h('div', { style: S.row },
+            pending ? h('div', { style: S.row },
+              h('code', { style: { overflowWrap: 'anywhere' } }, t('previousKey') + ' ' + oldFingerprint),
+              h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('rotate', pair.fingerprint) }, t('retryRotation')),
+              h('button', { style: S.button, disabled: busy, onClick: () => request('dismiss', pair.fingerprint) }, t('dismiss')))
+            : h('div', { style: S.row },
               h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('deploy', pair.fingerprint) }, t('deploy')),
               h('button', { style: { ...S.button, ...S.danger }, disabled: busy, onClick: () => request('revoke', pair.fingerprint) }, t('revoke'))),
-            managed.length > 1 ? h('div', { style: S.row },
+            !pending && managed.length > 1 ? h('div', { style: S.row },
               h('select', { style: { ...S.input, flex: 1 }, value: oldFingerprint, disabled: busy, onChange: (e) => setOld(e.target.value) },
                 h('option', { value: '' }, t('previousKey')),
                 ...managed.filter((entry) => entry.fingerprint !== pair.fingerprint).map((entry) =>
@@ -1405,6 +1434,13 @@ window.__ModuleLoader__.load({
             setSiteTests({})
             setHealth({})
             setQuery('')
+          }
+          if (result.value.hosts.some((host) => host.manualProbe)) {
+            setHealth((current) => {
+              const next = { ...current }
+              for (const host of result.value.hosts) if (host.manualProbe) delete next[host.alias]
+              return next
+            })
           }
           setState({
             status: 'ready',
@@ -1477,7 +1513,7 @@ window.__ModuleLoader__.load({
         const run = async () => {
           for (const host of state.hosts) {
             if (cancelled) return
-            await measureHost(host.alias)
+            if (!host.manualProbe) await measureHost(host.alias)
             if (cancelled) return
           }
         }
@@ -1606,11 +1642,10 @@ window.__ModuleLoader__.load({
       // 「添加」的表单出现在顶部；「编辑」的表单在**对应卡片下方**就地展开——
       // 表单原先渲染在列表之前，点编辑时会把视线和滚动位置一起拉到页面顶端。
       const formHandlers = {
-        onDone: async (savedAlias) => {
+        onDone: async () => {
           setForm(null)
+          // aliasKey changes after save. Let the automatic pass honor manualProbe.
           await load()
-          // 编辑动的是地址/凭据，保存后必须重测这一台，否则旧的红点会一直挂着。
-          if (typeof savedAlias === 'string' && savedAlias.length > 0) await measureHost(savedAlias)
         },
         onCancel: () => setForm(null),
       }
@@ -1834,7 +1869,10 @@ window.__ModuleLoader__.load({
       }
       if (call.name === 'ssh_transfer') {
         const arrow = call.args.direction === 'upload' ? '→' : '←'
-        return `${call.args.resume ? 'sftp' : 'scp'} ${String(call.args.local ?? '')} ${arrow} ${String(call.args.remote ?? '')}`
+        const method = call.args.method === 'rsync'
+          ? 'rsync' + (call.args.dry_run ? ' --dry-run' : '') + (call.args.delete_extra ? ' --delete-after' : '')
+          : call.args.resume ? 'sftp' : 'scp'
+        return `${method} ${String(call.args.local ?? '')} ${arrow} ${String(call.args.remote ?? '')}`
       }
       if (call.name === 'ftp') {
         const action = String(call.args.action ?? 'list')

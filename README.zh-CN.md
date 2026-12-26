@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.6.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-932%20cases-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.7.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/test-1201%20checks-brightgreen.svg)](test)
 
 </div>
 
@@ -122,12 +122,47 @@ dsh plugin --profile desktop list
 - `ssh_run`、`ssh_transfer` 和 `ssh_probe` 用 `host`、`hosts` 或 `tag` 选择目标，批量前台执行最多 64 台，`concurrency` 默认 4，最大 8。主机的 `jump` 填跳板别名，最多 8 跳。设置页可搜索主机、预览导入 OpenSSH 的普通 Host 条目。
 - `ssh_tunnel` 启动时可传 `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]`，依次为本地、SOCKS、反向转发。`persist: true` 的隧道在插件重新加载或解锁后自动恢复，停止会删除定义；普通隧道不跨重载保存。反向端口的实际监听范围受 [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) 影响。新建、暂停、恢复、重载和停止沿用同一个持久 ID；从备份导入另一个保险库时会分配新 ID，请先 `list`。恢复后的暂停 ID 可直接用于 `resume` 和 `stop`。
 - `ssh_transfer` 支持批量上传和下载，每台主机独立汇报结果。批量上传共用一个本地源；批量下载要为各主机分开路径，例如 `{"tag":"lab","direction":"download","remote":"/tmp/app.log","local":"logs/{host}/app.log","verify":true}`。遇到同名冲突会在开始前拒绝整批。批量仅限前台。
-- 单文件续传 `resume: true` 默认先只读核对已有前缀，再在完成后做整文件 SHA-256 校验。已有前缀损坏，或下载目标大于源文件时，插件会在写入前拒绝。请使用确切文件名；续传不支持 sudo，目标也须能运行校验命令。下载进度显示平均速度，已知总大小时还显示百分比与预计剩余时间；上传只报告源字节/已发送进度，不提供连续的远端百分比或 ETA。`expected_bytes` 只是总长度估计，用于进度，不是完整性验收；SSH 校验续传下载会自动取得总长。`ftp` 单文件下载可传 `expected_sha256`。
+- 单文件续传 `resume: true` 默认先只读核对已有前缀，再在完成后做整文件 SHA-256 校验。已有前缀损坏，或下载目标大于源文件时，插件会在写入前拒绝。请使用确切文件名；续传不支持 sudo，目标也须能运行校验命令。下载进度显示平均速度，已知总大小时还显示百分比与预计剩余时间。上传默认只报告源文件大小。`expected_bytes` 只是总长度估计，用于进度，不是完整性验收；SSH 校验续传下载会自动取得总长。`ftp` 单文件下载可传 `expected_sha256`。
+- `ssh_transfer` 单文件上传可启用 `upload_progress: true`。请填写完整目标文件名。传输超过一秒后，每次尝试最多增加一个 SSH 会话，按秒采样远端文件大小，估算百分比、平均速度和剩余时间，最多采样 3600 次。POSIX 需要 `stat`，Windows 需要 PowerShell。远端预分配空间、已有同名文件和缓存可能影响读数。采样失败时继续复制，最终以传输结果和可选的摘要校验为准。下列三种认证方式及经过它们的跳板链不支持额外采样。
 - 设置页可生成密钥、确认部署公钥到 POSIX 主机并验证登录，原认证保持不变。此版本起新生成并登记在库内的密钥绑定主机账号，重启后仍可部署，也可在确认后轮换或撤销（见下文「管理 POSIX 主机的登录密钥」）。早期未登记的私钥仍可按路径使用。`localTerminal: true` 启用独立 Windows 交互窗口，锁库后已打开的窗口仍需手动关闭。
 - 在「操作审计」可开启或关闭记录、按完整别名查询最近 50 条匹配事件并导出这些结果。日志只记工具、别名、操作者、动作、耗时和结果等元数据，不记命令输出、口令或密钥内容。覆盖命令、探测、传输、站点操作、隧道启动/重载/恢复/停止，以及设置页密钥管理、备份恢复、改密等操作。首次默认取插件 `audit` 配置，设置页的选择保存在库内 `audit/settings.json`。关闭期间不记新事件，已有日志文件保留；停用期间设置页和 `ssh_hosts` 查询不返回历史，重新开启后可读取。新库可设置 `keyProtection: "passphrase"` 和正数 `idleLockMs`。
 - 「导出 SSH 配置」需确认。导出的是含明文地址、账号、端口、跳板和连接参数的 OpenSSH `Host` 条目，不含口令、密钥路径、证书、指纹或任意扩展选项，不是开箱即用的完整客户端配置。请单独配置认证与信任，并让跳板别名对应导出的主机。
 - SSH 主机和 SFTP 站点选择私钥认证后，可填 `certificatePath` 指向配套 OpenSSH 用户证书，例如 `C:\keys\id_ed25519-cert.pub`。留空清除显式证书。插件交给 OpenSSH 选择凭据，未限制为只能用证书登录。
 - 开启 `localTerminal: true` 后，选择「手动验证（OTP）」即可在目标主机的 OpenSSH 窗口逐次输入口令、私钥口令或验证码。此模式跳过目标主机保存的口令。跳板、后台任务、自动探测和模型工具仍使用原认证方式。
+
+### rsync 增量传输与单向目录同步
+
+在 `ssh_transfer` 中选择 `method: "rsync"`。本机需安装 Cygwin 或 MSYS2 的 rsync，远端需支持 POSIX shell，双方建议使用支持 `--mkpath` 的新版 rsync。省略 `rsyncExecutable` 时从 PATH 调用 `rsync`，也可将其设为可信的 `rsync.exe` 绝对路径。`rsyncPathStyle` 默认为 `cygwin`，MSYS2 请设为 `msys`。
+
+未配置 `sshExecutable` 且 `rsyncExecutable` 是绝对路径时，插件自动使用 rsync 同目录下的 `ssh.exe`；该文件不存在会明确报错。通过 PATH 使用 rsync，或所用版本没有同目录 `ssh.exe` 时，请将 `sshExecutable` 设为兼容的绝对路径。要明确使用 Windows 系统 OpenSSH，请设 `sshExecutable: "ssh"`。缺少依赖时不会改用 SCP。
+
+```json
+{"host":"lab","method":"rsync","direction":"upload","local":"./dist","remote":"/srv/app","recursive":true,"dry_run":true,"exclude":[".git/","*.log"]}
+```
+
+先查看预览，确认后将 `dry_run` 改为 `false` 执行。`recursive: true` 同步目录内容，默认保留目标端独有文件。反向传输用 `direction: "download"`。单文件省略 `recursive`，两端填具体文件名。远端使用绝对路径。
+
+- 默认按大小、修改时间筛选，变化文件使用块级差分。`checksum: true` 会读取双方内容比较。`conflict` 默认 `source`，也可用 `skip_newer` 或 `skip_existing`。`resume: true` 保留 `.dsh-rsync-partial/` 供重跑使用。支持 `limit_kbps`、`retries` 和单机后台任务。
+- 镜像删除需先用 `delete_extra: true` 和 `dry_run: true` 预览。经用户确认后，保留其他参数，改为 `dry_run: false` 并传入返回的 `confirm_delete`。确认码五分钟内限用一次，执行前重新比对清单。仅支持单主机前台执行，关闭重试。避免同步期间并发改动，删除无法自动回滚。
+- 仅同步普通文件和目录，跳过符号链接。请勿混用 `sudo`、`verify`、`normalize_eol`、权限设置或 `upload_progress`。不提供双向冲突合并。
+
+### SSH 主机的其他认证方式
+
+在主机设置中选择下列模式前，请独立核对并信任服务器指纹。它们强制严格检查，忽略外部 SSH 配置，跳过列表自动体检。手动命令、重试、摘要校验、持久隧道恢复和重连仍可能触发认证。
+
+- **Keyboard-interactive / OTP** 只支持直连。打开手动验证终端，或在插件配置中为指定别名绑定可信的本地 OpenSSH Askpass 程序。下例中的别名、地址、端口和账号必须与主机记录一致。程序需要校验提示来源和内容，可读取 `DSH_SSH_ALIAS`，通过标准输出返回应答。不要将验证码写入工具参数或日志。插件不生成 OTP，也不处理任意推送审批。
+- **FIDO2 / SSH Agent** 仅允许 OpenSSH 的 SK Ed25519 和 SK ECDSA 密钥。需预先配置安全密钥和代理，设备可能要求触摸。插件不负责注册设备或采集 PIN。
+- **GSSAPI / Kerberos** 使用已有票据，关闭凭据委派。要求本机 OpenSSH 和服务端支持该方式。
+
+```yaml
+config:
+  keyboardInteractive:
+    lab:
+      host: lab.example.org
+      port: 22
+      username: alice
+      executable: 'C:\Tools\askpass.exe'
+```
 
 ### 迁移与修改主口令
 
@@ -141,7 +176,9 @@ dsh plugin --profile desktop list
 
 轮换时先选新密钥、输入其保护口令，再选要替换的旧指纹。插件先部署并验证新密钥登录，再通过新连接精确移除旧条目。使用旧密钥登录时会先保存新认证，使用口令登录时保留原认证。若新登录失败，旧授权保留，新公钥可能已写入。单独撤销要求先切到可用的口令登录。只移除带插件标记且唯一匹配的行，拒绝修改有歧义的条目。本地私钥始终保留。
 
-密钥管理仅支持 POSIX 目标，且只管理本版本起生成并登记的库内密钥。2026-12-26 的自动化验证使用隔离保险库和测试授权记录，未改写真实服务器的 `authorized_keys`。首次轮换或撤销前，请保留独立可用的备用登录方式。
+如果新密钥已经验证但清理中断，重新打开主机密钥面板，输入新密钥口令并选择「重新验证并清理旧公钥」。插件会重新登录并核对两个指纹对应的授权行。旧行已删除且新行唯一匹配时可完成清理。若旧版本已切换凭据但没有待办，可重新选择同一对新旧密钥执行轮换。仅在人工核实远端状态后使用「仅清除待办」，该操作不会回滚凭据或撤销授权。
+
+密钥管理仅支持 POSIX 目标，且只管理本版本起生成并登记的库内密钥。2026-12-26 的发布验证使用隔离保险库，在真实 CentOS 测试服务器的 `authorized_keys` 上验证了部署、轮换、轮换中断后的清理、重试和撤销，并在结束后恢复原文件且核对一致。首次轮换或撤销前，请保留独立可用的备用登录方式。「仅清除待办」不会撤销密钥；撤销会移除服务器授权，但不会擦除本地私钥。
 
 **在哪里看到效果：** `ssh_run` / `ssh_probe` / `ssh_transfer` / `ssh_tunnel` 与 `ftp` 的调用会渲染成**终端卡片**——标题栏是「主机 · 命令」加一个状态点，下方是可滚动的等宽输出区。状态点：蓝=运行中、灰=成功、红=失败（含非零退出码）。
 
@@ -203,7 +240,7 @@ ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root p
 
 端口留空就按协议默认值走（ftp 21、显式 FTPS 21、隐式 FTPS 990、sftp 22）；切换协议时端口会自动清空重算——否则从 `ftp:21` 改成隐式 FTPS 会继续停在 21 上，握手必然失败而错误只说「TLS 失败」。
 
-**站点卡片不自动体检。** 主机卡片一出现就各自探一次，站点则**只在点「测试连接」时才连**：每次测试都要真握手（FTPS 还要走 TLS），给一堆站点自动体检既慢，也会在服务器上留下成串的登录记录。因此站点卡片的圆点只反映本次会话里手动测过的结论，没测过时是中性灰，不会假装它可用。
+**站点卡片不自动体检。** 普通主机卡片一出现就各自探一次，站点则**只在点「测试连接」时才连**：每次测试都要真握手（FTPS 还要走 TLS），给一堆站点自动体检既慢，也会在服务器上留下成串的登录记录。因此站点卡片的圆点只反映本次会话里手动测过的结论，没测过时是中性灰，不会假装它可用。
 
 **「测试连接」测的是「能列目录」。** 只握手不列目录的话，chroot 配错、`rootPath` 写错、被动端口段被封这几类最常见的现场故障都会漏报；列一次目录还顺手证明了数据通道真的通。
 
@@ -521,7 +558,7 @@ Windows OpenSSH 对**已锁定**的账户是直接断开连接，而不是回 `P
 
 ### 传输校验与续传
 
-- POSIX 目标需要 `sha256sum`，校验下载前缀还需要 `head -c`。Windows 使用 PowerShell 和 .NET。`cmd` 目标通过 ASCII 编码命令调用 `powershell.exe`，不改变普通 cmd 命令的代码页限制。仅允许 SFTP 的目标无法执行校验命令。
+- POSIX 目标需要 `sha256sum` 或 `shasum -a 256`。续传读取长度需要 `wc -c`，校验下载前缀还需要 `head -c`。Windows 使用 PowerShell 和 .NET。`cmd` 目标通过 ASCII 编码命令调用 `powershell.exe`，不改变普通 cmd 命令的代码页限制。仅允许 SFTP 的目标无法执行校验命令。
 - 默认校验续传会拒绝损坏前缀和大于源的目标。同长同内容时跳过数据复制。校验与写入之间请勿并发修改文件。显式 `verify: false` 会直接走 `reput` 或 `reget`，同长上传可能被客户端拒绝，较短的损坏文件可能续接后报告成功。`expected_bytes` 仅用于进度估算，不能替代校验。
 
 ### 输出与超时

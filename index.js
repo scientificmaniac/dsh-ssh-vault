@@ -14,9 +14,10 @@
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
-import { changeAuth, hostOptions, jumpChain, selectHosts } from './lib/hosts.js'
+import { changeAuth, externalAuth, hostOptions, jumpChain, manualProbe, selectHosts } from './lib/hosts.js'
 import { createIdentityManager, deployScript, generateKey, managedKeys, checkManagedKey, revokeScript } from './lib/identity.js'
 import { batchDestinations, copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
+import { createSync, syncFields, validateSync } from './lib/rsync.js'
 import { openTerminal } from './lib/terminal.js'
 import { Audit, LiveOutput, runBatch } from './lib/operations.js'
 import { registerSshJob } from './lib/background.js'
@@ -42,6 +43,7 @@ import {
   buildWaitScript,
   ensureAskpass,
   jumpRoute,
+  promptHelper,
   looksLikeNaturalLanguage,
   parseExitStatus,
   parseProbeFacts,
@@ -579,14 +581,27 @@ export function apply(ctx, config = {}) {
    */
   const connectionFor = async (record, timeoutMs, bindAddress, extraNotes, interactiveAuth = false) => {
     const askpass = await prepare()
-    const { value: secret, note: secretNote } = interactiveAuth ? {} : await resolveSecret(record)
+    if (record.auth?.type === 'keyboard-interactive') {
+      if (record.jump) throw new Error('Keyboard-interactive requires a direct connection.')
+      if (!interactiveAuth) {
+        const rules = config.keyboardInteractive
+        const rule = rules && Object.hasOwn(rules, record.alias) ? rules[record.alias] : undefined
+        if (!rule || rule.host !== record.host || rule.username !== record.username || rule.port !== record.port
+          || typeof rule.executable !== 'string' || !/^[a-z]:[\\/][^":\x00-\x1f]+\.exe$/i.test(rule.executable)) {
+          throw new Error('Configure a trusted keyboardInteractive helper for this alias, address, port and user, or use manual terminal login.')
+        }
+        record = { ...record, [promptHelper]: rule.executable }
+      }
+    }
+    const { value: secret, note: secretNote } = interactiveAuth || externalAuth.includes(record.auth?.type) ? {} : await resolveSecret(record)
     if (outputDirReady === undefined) outputDirReady = mkdir(outputDir, { recursive: true }).catch(() => undefined)
     await outputDirReady
     if (record.jump) {
       const hops = []
       let target = record
       for (const hop of jumpChain(record, new Map((await vault.list()).map((h) => [h.alias, h])))) {
-        const { value, note } = await resolveSecret(hop)
+        if (hop.auth?.type === 'keyboard-interactive') throw new Error('Keyboard-interactive cannot be a jump host.')
+        const { value, note } = externalAuth.includes(hop.auth?.type) ? {} : await resolveSecret(hop)
         if (note) extraNotes = [...(extraNotes ?? []), note]
         const destination = `${target.host.includes(':') ? `[${target.host}]` : target.host}:${target.port}`
         hops.push({
@@ -603,6 +618,7 @@ export function apply(ctx, config = {}) {
     const safeAlias = String(record.alias).replace(/[^\w.-]/g, '_')
     return {
       record,
+      manualAuth: externalAuth.includes(record.auth?.type) || !!record[jumpRoute]?.hops.some((hop) => externalAuth.includes(hop.record.auth?.type)),
       secret,
       askpassPath: askpass,
       knownHostsPath,
@@ -692,7 +708,16 @@ export function apply(ctx, config = {}) {
   const manageKey = async ({ action, alias, type, passphrase, fingerprint, oldFingerprint, confirm }) => withHostLock(alias, async () => {
     const host = await requireHost(alias)
     const keys = managedKeys(vaultDir, host)
-    if (action === 'list') return keys
+    const pending = host.pendingRotation
+    if (action === 'list') return keys.map((key) => pending?.fingerprint === key.fingerprint
+      ? { ...key, pendingOldFingerprint: pending.oldFingerprint } : key)
+    const retry = action === 'rotate' && !!pending && pending.fingerprint === fingerprint && pending.oldFingerprint === oldFingerprint
+    if (action === 'dismiss' && pending && confirm === true
+      && pending.fingerprint === fingerprint && pending.oldFingerprint === oldFingerprint) {
+      if (!await vault.patch(alias, { pendingRotation: undefined }, host)) throw new Error('Host removed.')
+      return { dismissed: true }
+    }
+    if (pending && !retry) throw new Error('Finish or dismiss the pending key cleanup first.')
     if (action === 'generate') {
       const key = await generateKey(vaultDir, type, passphrase, await prepare(), hardenFilePermissions)
       const entry = { name: basename(key.privateKeyPath), publicKey: key.publicKey }
@@ -708,12 +733,15 @@ export function apply(ctx, config = {}) {
     if (shellKind(pickShell(host.shell)) !== 'posix') throw new Error('Key management requires a POSIX shell.')
     const usingOld = host.auth?.type === 'key' && resolve(host.auth.privateKeyPath).toLowerCase() === resolve(old.privateKeyPath).toLowerCase()
     if (action === 'revoke' && host.auth?.type !== 'password') throw new Error('Switch to a working password login before revoking a key, or use rotation.')
-    if (action === 'rotate' && host.auth?.type !== 'password' && (!usingOld || host.auth.certificatePath)) {
+    const usingNew = host.auth?.type === 'key' && resolve(host.auth.privateKeyPath).toLowerCase() === resolve(key.privateKeyPath).toLowerCase()
+    // Versions without a pending marker may have already committed the switch.
+    const cleanupOnly = retry || (action === 'rotate' && usingNew)
+    if (action === 'rotate' && host.auth?.type !== 'password' && (!(cleanupOnly ? usingNew : usingOld) || host.auth.certificatePath)) {
       throw new Error('Rotate the active private key without a certificate, or switch to password login first.')
     }
     const connection = await connectionFor(host, 30000)
     const remove = async (login) => {
-      const result = await runRemote({ ...login, command: revokeScript(old.publicKey) })
+      const result = await runRemote({ ...login, command: revokeScript(old.publicKey, action === 'rotate' ? key.publicKey : undefined, cleanupOnly) })
       if (result.exitCode !== 0) throw new Error('Could not confirm old key removal. Check the exact authorized_keys entry. Local key files are retained.')
     }
     if (action === 'revoke') {
@@ -721,21 +749,34 @@ export function apply(ctx, config = {}) {
       return { revoked: true }
     }
     await checkManagedKey(key, passphrase, connection.askpassPath)
-    const deployed = await runRemote({ ...connection, command: deployScript(key.publicKey) })
-    if (deployed.exitCode !== 0) throw new Error('Could not install the public key. Check remote file permissions.')
+    if (!cleanupOnly) {
+      const deployed = await runRemote({ ...connection, command: deployScript(key.publicKey) })
+      if (deployed.exitCode !== 0) throw new Error('Could not install the public key. Check remote file permissions.')
+    }
     const auth = { type: 'key', privateKeyPath: key.privateKeyPath }
     const replacement = { ...connection, secret: passphrase, sshConfigFile: 'none',
       record: { ...connection.record, hostKeyPolicy: 'strict', auth: { ...auth, verifyOnly: true } } }
     const verified = await runRemote({ ...replacement, command: 'true' })
-    if (verified.exitCode !== 0) throw new Error('New key written, but login failed. Previous access was retained.')
+    if (verified.exitCode !== 0) throw new Error(cleanupOnly
+      ? 'Replacement login failed. No keys were removed.'
+      : 'New key written, but login failed. Previous access was retained.')
     if (action === 'rotate') {
-      if (usingOld) {
-        const updated = await vault.patch(alias, { auth: { ...auth, passphrase } }, host)
-        if (!updated) throw new Error('Host removed. Old key retained.')
+      // Commit the switch and cleanup intent together. A restart never loses
+      // the old fingerprint and cleanup never runs without fresh verification.
+      const committed = retry ? host : await vault.patch(alias, {
+        ...(usingOld || usingNew ? { auth: { ...auth, passphrase } } : {}),
+        pendingRotation: { fingerprint, oldFingerprint },
+      }, host)
+      if (!committed) throw new Error('Host removed. Old key retained.')
+      try {
+        if (vault.locked || JSON.stringify(await requireHost(alias)) !== JSON.stringify(committed)) throw new Error('Host changed.')
+        await remove(replacement)
+        if (!await vault.patch(alias, { pendingRotation: undefined }, committed)) throw new Error('Host removed.')
+      } catch (error) {
+        throw new Error(`Replacement verified. Cleanup pending. Reopen the key panel to retry. ${error.message}`)
       }
-      await remove(replacement)
     }
-    return { verified: true, rotated: action === 'rotate', switched: usingOld && action === 'rotate' }
+    return { verified: true, rotated: action === 'rotate', switched: (usingOld || usingNew) && action === 'rotate' }
   })
 
   /**
@@ -949,6 +990,10 @@ export function apply(ctx, config = {}) {
           ...(args.bindAddress !== undefined ? { bindAddress: args.bindAddress } : {}),
         }
         changeAuth(next, args)
+        if (externalAuth.includes(existing?.auth?.type) && ['host', 'port', 'username', 'jump', 'hostKeyPolicy'].some(
+          (field) => (next[field] ?? '') !== (existing[field] ?? ''))) {
+          throw new Error('Change this authentication endpoint in host settings.')
+        }
         if (args.sudoPassword != null) next.sudoPassword = args.sudoPassword
         if (args.privateKeyPath != null) {
           const problem = await inspectPrivateKey(args.privateKeyPath)
@@ -1213,9 +1258,12 @@ export function apply(ctx, config = {}) {
   }
   ctx.effect(() => ctx.tools.register(registerTool(runTool)))
 
+  const sync = createSync(config)
   const transferOne = async (args, exec) => {
     const record = await requireHost(args.host)
-    validateTransfer(args)
+    validateSync(args)
+    const rsync = args.method === 'rsync'
+    validateTransfer(rsync ? { retries: args.retries, limit_kbps: args.limit_kbps } : args)
     const wantsSudo = args.sudo === true
     // flatten 只对目录传输有意义；显式传了却没用 recursive 时直接报错，
     // 免得调用方以为已经合并、实际只传了一个文件。
@@ -1226,16 +1274,25 @@ export function apply(ctx, config = {}) {
     if (wantsSudo && shellKind(effectiveShell) !== 'posix') {
       throw new Error(t('sudo.nonPosix', { alias: record.alias, shell: effectiveShell }))
     }
+    if (rsync && shellKind(effectiveShell) !== 'posix') throw new Error('rsync requires a POSIX SSH server with rsync installed.')
     const cwd = exec.agent?.session?.header?.cwd
-    const local = isAbsolute(args.local) || cwd === undefined ? args.local : resolve(cwd, args.local)
+    const local = rsync ? resolve(cwd ?? process.cwd(), args.local)
+      : isAbsolute(args.local) || cwd === undefined ? args.local : resolve(cwd, args.local)
     // 下载时自动创建本地父目录。scp 自己不会建，原先用户必须先手工 mkdir 一次，
     // 而且那时候失败信息还会把原因引向"远端路径不存在"。
-    if (args.direction === 'download') {
+    if (!rsync && args.direction === 'download') {
       await mkdir(dirname(local), { recursive: true })
     }
     const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
+    if (args.upload_progress) {
+      if (args.direction !== 'upload' || args.recursive) throw new Error('upload_progress requires a single file upload.')
+      if (connection.manualAuth) {
+        throw new Error('Disable upload_progress for interactive authentication to avoid a second login.')
+      }
+    }
     const sudoResolved = wantsSudo ? await resolveSudoPassword(record) : { value: undefined }
-    const spec = {
+    const spec = rsync ? { ...connection, local, args, owner: exec.agent?.id } : {
+      uploadProgress: args.upload_progress === true,
       expectedBytes: args.expected_bytes, resume: args.resume === true, retries: args.retries, limitKbps: args.limit_kbps, verify: args.verify ?? (args.resume === true),
       sftpExecutable: config.sftpExecutable ?? 'sftp',
       ...connection,
@@ -1252,16 +1309,29 @@ export function apply(ctx, config = {}) {
       preserveMode: args.preserve_mode === true,
       shell: args.shell,
     }
-    const runner = (options) => audit.track('ssh_transfer', record.alias, args.direction, exec.agent?.id, () => transferFile(options))
+    const operation = rsync
+      ? ['rsync', args.direction, args.delete_extra ? 'mirror' : 'merge', args.dry_run ? 'preview' : 'apply'].join(':')
+      : args.direction
+    const runner = (options) => audit.track('ssh_transfer', record.alias, operation, exec.agent?.id,
+      () => rsync ? sync(options) : transferFile(options))
     if (args.run_in_background) {
       const registry = ctx.get('jobs')
       if (!registry) throw new Error(t('err.jobsUnavailable'))
-      const id = registerSshJob(registry, { ...spec, command: args.direction }, { owner: exec.agent?.id, runner })
+      const id = registerSshJob(registry, { ...spec, command: operation }, {
+        owner: exec.agent?.id, runner: rsync ? (options) => withHostLock(record.alias, () => runner(options)) : runner,
+      })
       return { ok: true, text: `started background job ${id}\nRead progress with job_output and stop it with job_kill.` }
     }
     const result = await withHostLock(record.alias, () => runner({ ...spec, signal: exec.signal, onData: exec.preview }))
     if (result.aborted) {
       throw new Error(t('err.transferCancelled', { stderr: result.stderr?.trim() ?? '' }))
+    }
+    if (rsync) {
+      const action = args.dry_run ? 'preview' : args.delete_extra ? 'mirror' : 'sync'
+      const ok = result.exitCode === 0 && !result.timedOut
+      const head = `rsync ${args.direction} ${action} ${ok ? 'completed' : 'failed'} on ${record.alias}`
+      const text = [head, result.stdout.trim(), result.stderr.trim(), ...result.notes, ...exitStatusMarkers(result)].filter(Boolean).join('\n')
+      return { ok, text }
     }
     const verb = args.direction === 'upload' ? 'Uploaded to' : 'Downloaded from'
     const head = result.exitCode === 0
@@ -1281,11 +1351,12 @@ export function apply(ctx, config = {}) {
     name: 'ssh_transfer',
     terminal: true,
     presentCall: (args) => terminalCall(
-      `scp ${args.direction === 'upload' ? `${args.local} → ${args.remote}` : `${args.remote} → ${args.local}`}`,
+      `${args.method === 'rsync' ? 'rsync' + (args.dry_run ? ' --dry-run' : '') + (args.delete_extra ? ' --delete-after' : '') : args.resume ? 'sftp' : 'scp'} ${args.direction === 'upload' ? `${args.local} → ${args.remote}` : `${args.remote} → ${args.local}`}`,
       args.host ?? args.hosts?.join(', ') ?? args.tag,
     ),
     presentResult: (_args, result) => terminalResult(result),
-    description: 'Choose one of host, hosts, tag. Batch uploads send one local source to each host. Batch downloads require {host} in local, e.g. "logs/{host}/app.log". Batches are foreground only. '
+    description: 'Use method=rsync for block deltas and one-way sync. With recursive=true it merges directory contents, keeping extra files by default. Use dry_run to preview. '
+      + 'Choose one of host, hosts, tag. Batch uploads send one local source to each host. Batch downloads require {host} in local, e.g. "logs/{host}/app.log". Batches are foreground only. '
       + 'Relative local paths resolve against the session working directory. The host is addressed by vault alias, '
       + 'and the connection address, account, and password come from the encrypted vault.',
     parameters: {
@@ -1312,10 +1383,13 @@ export function apply(ctx, config = {}) {
         },
         recursive: {
           type: 'boolean',
-          description: 'Copy directories recursively. Required for a directory on either side.',
+          description: 'Copy directories recursively. Required for directory sync. rsync always merges the directory contents.',
         },
         ...transferOptions,
-        verify: { type: 'boolean', description: 'Verify single file with SHA-256 after copy, default true for resume (POSIX sha256sum or Windows PowerShell, including cmd targets). Use exact file paths.' },
+        ...syncFields,
+        resume: { type: 'boolean', description: 'rsync keeps partial data for reuse on the next run. Otherwise continue a known partial single file with SFTP.' },
+        upload_progress: { type: 'boolean', description: 'Estimate single-file upload progress via an extra SSH session reading the exact destination file size. Default false. Requires shell access and non-interactive login.' },
+        verify: { type: 'boolean', description: 'Verify single file with SHA-256 after copy, default true for resume (POSIX sha256sum/shasum or Windows PowerShell, including cmd targets). Use exact file paths.' },
         run_in_background: { type: 'boolean', description: 'Start as a cancellable host job.' },
         flatten: {
           type: 'boolean',
@@ -2359,7 +2433,7 @@ export function apply(ctx, config = {}) {
 
       // 先读 sshd 的转发策略。AllowTcpForwarding no 时现在就把「改什么、怎么改」说清楚，
       // 而不是等 ssh 打出 administratively prohibited 再让模型猜。
-      if (shellKind(effectiveShell) === 'posix') {
+      if (!connection.manualAuth && shellKind(effectiveShell) === 'posix') {
         const probe = await withHostLock(record.alias, () => runRemote({
           ...connection,
           command: buildSshdProbeCommand(),
@@ -2544,7 +2618,9 @@ export function apply(ctx, config = {}) {
   const refreshHealth = async (timeoutMs = SETTINGS_PROBE_TIMEOUT_MS) => {
     try {
       const hosts = await vault.list()
+      const byAlias = new Map(hosts.map((h) => [h.alias, h]))
       await Promise.all(hosts.map(async (host) => {
+        if (manualProbe(host, byAlias)) { healthCache.delete(host.alias); return }
         const result = await probeHost(host.alias, timeoutMs)
         healthCache.set(host.alias, { ok: result.ok === true, at: Date.now() })
       }))

@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.6.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-932%20cases-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.7.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/test-1201%20checks-brightgreen.svg)](test)
 
 </div>
 
@@ -122,12 +122,47 @@ Conventions for `ssh_run`:
 - Select one of `host`, `hosts` or `tag` in `ssh_run`, `ssh_transfer` and `ssh_probe`. Foreground batches support 64 hosts with `concurrency` from 1 to 8 (default 4). Set `jump` to a saved alias for up to eight hops. Settings supports search and a preview of literal OpenSSH Host entries.
 - Start `ssh_tunnel` with `forwards: ["8080:127.0.0.1:80", "D:1080", "R:8030:127.0.0.1:3000"]` for local, SOCKS and reverse forwarding. Tunnels started with `persist: true` restore automatically after plugin reload or unlock; stop removes the definition. Other tunnels do not survive reload. Check [GatewayPorts](https://man.openbsd.org/sshd_config.5#GatewayPorts) for reverse listener exposure. A persistent tunnel keeps the same ID when created, paused, resumed, reloaded or stopped. Restoring its backup into another vault assigns a new ID, so call `list` first. The paused ID can then be used directly for both `resume` and `stop`.
 - `ssh_transfer` supports batch upload and download with an independent result per host. Batch uploads share one source. Give each download its own destination, e.g. `{"tag":"lab","direction":"download","remote":"/tmp/app.log","local":"logs/{host}/app.log","verify":true}`. Conflicting names fail before the batch starts. Batches run in the foreground.
-- Single-file `resume: true` reads and checks the existing prefix before writing, then verifies the whole file by SHA-256 by default. A damaged prefix, or a download destination larger than its source, is rejected before any data is copied. Use exact paths without sudo and keep remote verification available. Downloads show average speed, plus percentage and ETA when total size is known. Uploads report source bytes/sent progress, without continuous remote percentage or ETA. `expected_bytes` is only a total-size estimate for progress, not integrity verification; verified SSH download resumes obtain the total automatically. Use `expected_sha256` for individual `ftp` downloads.
+- Single-file `resume: true` reads and checks the existing prefix before writing, then verifies the whole file by SHA-256 by default. A damaged prefix, or a download destination larger than its source, is rejected before any data is copied. Use exact paths without sudo and keep remote verification available. Downloads show average speed, plus percentage and ETA when total size is known. Uploads report source size by default. `expected_bytes` is only a total-size estimate for progress, not integrity verification; verified SSH download resumes obtain the total automatically. Use `expected_sha256` for individual `ftp` downloads.
+- For single-file `ssh_transfer` uploads, set `upload_progress: true` and specify the exact destination filename. After one second each attempt opens at most one extra SSH session to sample remote size once per second for up to 3600 samples. Estimates of percentage, average speed and ETA require POSIX `stat` or Windows PowerShell. Preallocation, caching and existing files can distort estimates. Sampling failures leave the copy running. Use the transfer result and optional digest for confirmation. The three authentication modes below disable sampling on both targets and jump hosts.
 - Settings can generate keys, deploy a public key to a POSIX host after confirmation and verify login. The original authentication remains active. Keys newly generated and registered in this version stay bound to the vault and account, remain deployable after restart, and can be rotated or revoked after confirmation (see “Managing login keys on POSIX hosts” below). Earlier unregistered keys remain usable by path. `localTerminal: true` enables a separate Windows terminal. Close it manually even after vault lock.
 - **Operation audit** can be enabled or disabled in Settings. Query the latest 50 events matching an exact alias and export those results as JSONL. Records contain metadata such as tool, alias, operator, action, duration and result — not command output, passwords or key material. Coverage includes commands, probes, transfers, site operations, tunnel start/reload/resume/stop, and settings actions such as key management, backup/restore and password changes. The `audit` option sets the initial default; Settings saves your choice in `audit/settings.json`. Disabling records no new events and keeps existing log files, but Settings and `ssh_hosts` queries return no history until you re-enable it. New vaults support `keyProtection: "passphrase"` and positive `idleLockMs`.
 - **Export SSH config** asks for confirmation and writes OpenSSH `Host` entries with plaintext addresses, users, ports, jumps and connection options. It omits passwords, key paths, certificates, fingerprints and arbitrary extra options. It is not a complete ready-to-use client configuration: configure authentication and trust separately and export the hosts referenced as jump aliases.
 - With key authentication, set `certificatePath` to a matching OpenSSH user certificate for SSH or SFTP, e.g. `C:\keys\id_ed25519-cert.pub`. Clear the field to remove the explicit certificate. OpenSSH selects the credential and can also offer the key alone.
 - With `localTerminal: true`, choose **Manual login (OTP)** to enter passwords, key passphrases and verification codes in the target's OpenSSH window. Manual login skips the saved target secret. Jump hosts, background jobs, probes and model tools still use their original authentication.
+
+### rsync delta transfers and one-way directory sync
+
+Choose `method: "rsync"` in `ssh_transfer`. Install a recent rsync supporting `--mkpath` locally (Cygwin or MSYS2) and on the POSIX SSH server. Omit `rsyncExecutable` to use `rsync` from PATH, or set it to a trusted absolute `rsync.exe` path. Set `rsyncPathStyle` to `cygwin` (default) or `msys`.
+
+When `sshExecutable` is omitted and `rsyncExecutable` is an absolute path, the plugin automatically uses `ssh.exe` from the same directory; if that file is absent, the transfer fails with an explicit error. When using rsync from PATH or a build without a sibling `ssh.exe`, set `sshExecutable` to a compatible absolute executable. To explicitly use Windows system OpenSSH, set `sshExecutable: "ssh"`. Missing dependencies fail without an SCP fallback.
+
+```json
+{"host":"lab","method":"rsync","direction":"upload","local":"./dist","remote":"/srv/app","recursive":true,"dry_run":true,"exclude":[".git/","*.log"]}
+```
+
+Review the preview, then set `dry_run: false`. Recursive sync merges directory contents and keeps extra destination entries by default. Use `direction: "download"` for the reverse direction. Omit `recursive` for exact filenames. Use absolute remote paths.
+
+- Size and modification time select changes by default. Changed files use block deltas. `checksum: true` compares contents. Choose `conflict` from `source` (default), `skip_newer` and `skip_existing`. `resume: true` retains `.dsh-rsync-partial/` for reuse. Bandwidth limits, retries and single-host background jobs are supported.
+- For mirror deletion, preview with `delete_extra: true` and `dry_run: true`. After explicit user approval, repeat with `dry_run: false` and the returned `confirm_delete`. The single-use code expires after five minutes. The plan is rechecked before applying. Use one foreground host without retries. Avoid concurrent changes. Deletion has no automatic rollback.
+- Regular files and directories only. Symlinks are skipped. Omit sudo, verify, EOL conversion, permission options and upload_progress. No two-way conflict reconciliation.
+
+### Additional SSH host authentication modes
+
+Verify and trust the host fingerprint independently before selecting these modes in host settings. They enforce strict checking, ignore external SSH config and skip automatic list probes. Commands, retries, digest checks, persistent tunnel restoration and reconnects can still trigger authentication.
+
+- **Keyboard-interactive / OTP** requires a direct connection. Use manual terminal login or bind a trusted local OpenSSH Askpass executable to the exact alias, host, port and user in plugin configuration as shown below. The helper must validate the origin and prompt, can read `DSH_SSH_ALIAS` and returns its answer on stdout. Keep codes out of tool arguments and logs. The plugin does not generate codes or approve push requests.
+- **FIDO2 / SSH Agent** allows only OpenSSH SK Ed25519 and SK ECDSA keys. Configure the key and agent first. Touch may be required. Enrollment and PIN collection are external.
+- **GSSAPI / Kerberos** uses an existing ticket with credential delegation disabled. Both OpenSSH and the server must support this method.
+
+```yaml
+config:
+  keyboardInteractive:
+    lab:
+      host: lab.example.org
+      port: 22
+      username: alice
+      executable: 'C:\Tools\askpass.exe'
+```
 
 ### Moving a vault and changing the master password
 
@@ -141,7 +176,9 @@ Select or generate a key under host identity settings. Starting with this versio
 
 For rotation, select the new key, enter its passphrase and select the old fingerprint. The plugin deploys and verifies the new key before removing the exact old entry over the new connection. It updates active key credentials first and preserves password logins. If verification fails, the old key remains authorized and the new public key may already be installed. Standalone revocation requires working password authentication. Only unique, unmodified plugin entries can be removed. Local private keys are retained.
 
-Key management supports POSIX targets and only vault keys generated and registered in this version. Automated checks on 2026-12-26 used an isolated vault and test authorization records; they did not rewrite a real server's `authorized_keys`. Keep an independent working backup login before the first rotation or revocation.
+If cleanup is interrupted after the switch, reopen the key panel, enter the new passphrase and select **Verify again and finish cleanup**. The plugin logs in again and checks both entries. An absent old key is accepted on retry only if the replacement entry is unique and intact. After an interrupted switch in an earlier version, select the same pair again. **Dismiss reminder** only clears local state. Check remote access first. Dismissing does not roll back credentials or revoke keys.
+
+Key management supports POSIX targets and only vault keys generated and registered in this version. The 2026-12-26 release checks used an isolated vault and exercised deployment, rotation, interrupted cleanup, retry and revocation against a real CentOS test server's `authorized_keys`; the original file was restored and checked afterwards. Keep an independent working backup login before the first rotation or revocation. **Dismiss reminder** does not revoke keys, and revocation removes server authorization without erasing the local private key.
 
 **Where to see the result:** calls to `ssh_run`, `ssh_probe`, `ssh_transfer`, `ssh_tunnel` and `ftp` render as a **terminal card** — a header with "host · command" and a state dot, above a scrollable monospace output area. The dot is blue while running, grey on success, red on failure (including a non-zero exit code).
 
@@ -525,7 +562,7 @@ The default `accept-new` trusts first contact. Set `hostKeyPolicy: "strict"` bef
 
 ### Transfer verification and resume
 
-- POSIX targets require `sha256sum` and use `head -c` for download prefixes. Windows uses PowerShell and .NET. On cmd targets an ASCII command invokes `powershell.exe`. Native cmd code page limits still apply. SFTP-only targets cannot execute the verification commands.
+- POSIX targets require `sha256sum` or `shasum -a 256`. Resume uses `wc -c` and download prefixes also require `head -c`. Windows uses PowerShell and .NET. On cmd targets an ASCII command invokes `powershell.exe`. Native cmd code page limits still apply. SFTP-only targets cannot execute the verification commands.
 - Verified resume rejects mismatches and oversized destinations before copying. Identical files skip copying. Avoid concurrent changes between checking and writing. Explicit `verify: false` uses `reput` or `reget` directly. Equal-size uploads can fail and a corrupt partial file can yield a misleading success. `expected_bytes` only estimates progress and is not a substitute for verification.
 
 ### Output and timeouts
