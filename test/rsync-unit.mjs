@@ -145,7 +145,7 @@ check('键盘交互禁止作为跳板', () => throws(() => sshEnvironment({ alia
 check('外部认证目标跳过自动探活', () => assert.equal(manualProbe({ alias: 'lab', auth: { type: 'fido' } }, new Map()), true))
 check('普通目标保持自动探活', () => assert.equal(manualProbe({ alias: 'lab', auth: { type: 'agent' } }, new Map()), false))
 check('跳板使用外部认证时跳过自动探活', () => {
-  const hosts = new Map([['bastion', { alias: 'bastion', host: 'b.example', username: 'ops', port: 22, auth: { type: 'gssapi' } }], ['lab', { alias: 'lab', host: '10.0.0.5', username: 'ops', port: 22, auth: { type: 'agent' }, jump: 'bastion' }]])
+  const hosts = new Map([['bastion', { alias: 'bastion', host: 'b.example', username: 'ops', port: 22, auth: { type: 'gssapi' } }], ['lab', { alias: 'lab', host: '192.0.2.5', username: 'ops', port: 22, auth: { type: 'agent' }, jump: 'bastion' }]])
   assert.equal(manualProbe(hosts.get('lab'), hosts), true)
 })
 check('损坏的跳板链不触发自动登录', () => {
