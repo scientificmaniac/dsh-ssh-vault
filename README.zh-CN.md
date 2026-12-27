@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.8.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-1201%20checks-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.9.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/test-1%2C246%20checks-brightgreen.svg)](test)
 
 </div>
 
@@ -134,11 +134,11 @@ dsh plugin --profile desktop list
 
 在 `ssh_transfer` 中选择 `method: "rsync"`。本机需安装 Cygwin 或 MSYS2 的 rsync，远端需要 POSIX shell 和 rsync。省略 `rsyncExecutable` 时从 PATH 调用 `rsync`，也可将其设为可信的 `rsync.exe` 绝对路径。`rsyncPathStyle` 默认为 `cygwin`，MSYS2 请设为 `msys`。
 
-2.8.0 本轮真机验证中，本机 Windows 10 的 MSYS2 rsync 3.5.2 与 CentOS 7.9 库存的 rsync 3.1.2 成功完成了双向预览、确认同步、加密文本祖先保存、自动合并、后台任务和多主机批次。2.7.0 的单向实测曾使用两端 rsync 3.5.2；当时 CentOS 库存 3.1.2 会拒绝 `--mkpath`，本次没有逐项重测下表的三种兼容开关。原生 Windows 远端仍不支持此模式。
+2.9.0 真机复测由本机 Windows 10（MSYS2 rsync 3.5.2）驱动 CentOS 7.9（库存 rsync 3.1.2）和 Windows 10 目标。专项 40 项实测覆盖了旧端拒绝 `--mkpath` 后的自动回退、显式的三种兼容配置、镜像预览与确认、真实后台任务的成功／退出／取消，以及重复锚点文本的自动合并与歧义拒绝；原有 2.8.0 综合回归 75 项、Windows 基线 71 项和双机矩阵 20 项也全部重跑通过。原生 Windows 远端仍不支持 rsync 同步。
 
 | 插件配置 | 创建父目录的方式 |
 | --- | --- |
-| 省略 `rsyncMkpath` | 优先用 `--mkpath`。明确收到该选项不受支持的错误时尝试一次兼容模式。交互认证及已确认的镜像任务不会自动切换。 |
+| 省略 `rsyncMkpath` | 优先用 `--mkpath`。仅明确收到该选项不受支持、且没有非空标准输出、输出截断、超时或中止等混合失败信号时，重试一次兼容模式。镜像预览可自动回退，确认执行沿用预览核对的模式；交互认证不自动切换。 |
 | `rsyncMkpath: false` | 直接使用兼容模式。正式上传通过远端 POSIX shell 的 `mkdir -p` 创建父目录，正式下载在本地创建。预览不会创建目录，旧版若无法预览缺失的父目录，请提前准备好目录。 |
 | `rsyncMkpath: true` | 始终要求支持 `--mkpath`，拒绝时直接报错。 |
 
@@ -187,17 +187,17 @@ dsh plugin --profile desktop list
 {"hosts":["lab-a","lab-b"],"method":"rsync","direction":"bidirectional","recursive":true,"local":"./work/{host}","remote":"/srv/work","exclude":[".git/","node_modules/",".env"],"conflict":"merge_text","concurrency":2,"dry_run":true,"run_in_background":true}
 ```
 
-1. 用 `job_output` 查看进度和每台主机的清单，`job_kill` 可以取消任务。单主机也支持后台预览和执行。后台任务依赖当前宿主进程，重启后需要重新预览。
+1. 用 `job_output` 查看进度和每台主机的清单，`job_kill` 可以取消任务。同机排队等待中的任务取消后不会启动，已启动的任务负责中止并释放队列，后续任务可以继续；取消不保证撤销已经写入的部分数据。单主机也支持后台预览和执行。后台任务依赖当前宿主进程，重启后需要重新预览。
 2. 有冲突时按主机和路径指定选择，例如 `"resolutions":[{"host":"lab-a","path":"config.ini","keep":"remote"}]`，再预览。所有主机预览成功且没有未决冲突时才返回一个整批确认码。
 3. 核对并同意后，将 `dry_run` 改为 `false`，加入 `confirm_sync`。整批写入前会先复核所有主机，成员、选项或内容变化时需要重新预览。每台主机执行前还会复核自身清单。执行中某台失败或取消任务不会回滚已同步的主机。
 
 #### 文本三方合并
 
-从首次同步开始设置 `conflict: "merge_text"`。插件在本机保险库内加密保存符合条件的共同文本，用它比较本地和远端的逐行改动。不同位置的改动可自动合并，预览中标为 `merge`，确认后才写入双方。仍需人工核对合并后的业务逻辑。
+从首次同步开始设置 `conflict: "merge_text"`。插件在本机保险库内加密保存符合条件的共同文本，用它比较本地和远端的逐行改动。不同位置且对齐无歧义的改动可自动合并，预览中标为 `merge`，确认后才写入双方。仍需人工核对合并后的业务逻辑。
 
 没有共同文本、修改重叠、单端删除、二进制内容或超过限制时，保留冲突供手动处理。插件不会写入冲突标记。`resolutions` 中的逐文件选择优先。已有的纯摘要基线无法还原历史文本，需先完成一次启用合并的同步。
 
-仅处理不超过 64 KiB、2,000 行的 UTF-8 文本。重复行导致改动位置有歧义时，需手动选择。每对目录最多保存 1 MiB 文本，每轮最多尝试合并 64 个文件。同步历史总上限 16 MiB，其中后 8 MiB 预留给摘要记录。请用 `exclude` 排除不希望保留正文的文件。未启用 `merge_text` 的同步只保存摘要。
+仅处理不超过 64 KiB、2,000 行的 UTF-8 文本。重复行导致改动位置有歧义时，需手动选择；存在多个同等最优对齐时不会自动合并，只有对齐唯一的改动才可自动合并。每对目录最多保存 1 MiB 文本，每轮最多尝试合并 64 个文件。同步历史总上限 16 MiB，其中后 8 MiB 预留给摘要记录。请用 `exclude` 排除不希望保留正文的文件。未启用 `merge_text` 的同步只保存摘要。
 
 **恢复与范围**
 
@@ -282,14 +282,14 @@ ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root p
 
 ### 设置界面
 
-「设置 → SSH 连接」提供：
+「设置 → SSH 连接」使用独立的终端图标，页脚保留 GitHub 与 npm 项目外链。管理页包含：
 
-- 主机列表，含连通状态圆点，悬停看详情
-- 添加 / 编辑 / 删除连接（编辑时别名可改，凭据随之搬迁）
-- 每张卡的「测试连接」，结果同时反映到圆点
-- 「用资源管理器打开」保险库目录
-- 口令认证与私钥认证；私钥可整份上传，由宿主写入保险库并收紧权限 / SSH Agent
-- **FTP 站点分区**（列表下方，与主机分开）：站点列表、添加 / 编辑 / 删除、「测试连接」
+- **主机概览与查找**：显示主机总数与当前可达数量，可手动刷新、按文字搜索，并按状态、认证方式或标签筛选。进入多选模式后，可批量测试当前列表中允许自动体检的主机；手动验证（OTP）专用主机不会被选中。
+- **连接卡片**：主机与站点共用卡片布局。主机依据已有体检结果，或别名、标签、描述中的系统提示显示 Windows、CentOS、Ubuntu、Debian、Rocky、Kali 图标，未知系统使用通用终端图标。卡片上的状态圆点反映连通状态，悬停可看详情；「测试连接」的结果也会更新圆点。
+- **常用操作与更多菜单**：「添加」可新建主机，编辑时别名可改，凭据随之搬迁。测试和常用操作直接显示；指纹与密钥、交互终端、手动验证（OTP）、删除等低频动作收进「更多」菜单，可用键盘关闭。删除前仍要求确认。
+- **管理面板**：顶部设置按钮可打开或收起管理区，在「系统信息」「FTP 站点」「保险库管理」之间切换。系统信息显示插件版本、保险库保护方式与目录，可打开保险库目录；检测到虚拟机联动时显示兼容状态并可重新检查。保险库管理汇集备份与恢复、操作审计和连接诊断。
+- **认证与密钥**：支持口令、私钥和 SSH Agent；可生成或上传私钥，由宿主写入保险库并收紧权限，也可对支持的 POSIX 主机制作公钥部署、轮换及撤销。FTP / FTPS / SFTP 站点在「FTP 站点」面板中单独增删改和测试，保存时仍提示明文 FTP 或不校验证书的信任风险。
+- **锁定与窄栏**：锁定后仍显示解锁入口与项目外链，但不显示主机、站点与保险库目录；窄侧栏下工具条、卡片及表单会换行重排。
 
 站点表单按协议显示字段，不是把全部字段堆在一起：
 
@@ -428,6 +428,7 @@ flowchart TB
 | 槽位 | key | 作用 |
 | --- | --- | --- |
 | `settings.section` | `id: ssh-vault`、`order: 20`、`label` | 设置面板里的「SSH 连接」页 |
+| `settings.section.icon` | `id: ssh-vault` | 该设置页的导航图标，以内联 SVG 绘制 |
 | `tool.call.toolview` | `ssh_run`、`ssh_probe`、`ssh_transfer` / `ssh_tunnel` / `ftp` | 把工具调用渲染成终端卡片 |
 | `conversation.chat.commandview` | `hosts` | 把 `/hosts` 输出渲染成两张终端卡片 |
 
@@ -633,7 +634,7 @@ Windows OpenSSH 对**已锁定**的账户是直接断开连接，而不是回 `P
 
 ### 界面
 
-- 设置面板里「SSH 连接」的**导航图标由宿主按 section id 绘制**。注册接口（`settings.section`）只接受 `id` / `order` / `label`，插件无法自定义图标
+- 「SSH 连接」的**导航图标由插件通过 `settings.section.icon` 槽位注册并用内联 SVG 绘制**，仍由宿主决定该槽位的呈现；界面不请求外部图片
 - 命令参数**没有候选列表机制**（`CommandInputDescriptor` 只有 `hint` 和 `attachments`），因此 `/hosts` 无法弹出主机名补全
 - 带 `input` 提示的命令从 `/` 菜单里选中时是**被认领而不是立即执行**：这是 DSH 的行为，插件绕不过去。提示（已双语）会写明再按一次回车即无参执行
 - **DSH 不会把「只有命令行」的记录当作活跃视图。** `/hosts` 用上面说的输入框上方 dock 镜像补上了这个空档；这条内置规则对其余插件的命令依然成立

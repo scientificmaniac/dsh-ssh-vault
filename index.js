@@ -65,6 +65,7 @@ import {
 } from './lib/tunnel.js'
 import { API_PREFIX, SETTINGS_PROBE_TIMEOUT_MS, createVaultApi, hardenFilePermissions } from './lib/vault-api.js'
 import { Vault, defaultVaultDir, maskHost, maskUser } from './lib/vault.js'
+import { enqueueLocked } from './lib/vault-lock.js'
 import { createVmControlCompat } from './lib/vm-control-compat.js'
 
 /** 插件名（同时是 Loader 行的 id）。 */
@@ -786,14 +787,13 @@ export function apply(ctx, config = {}) {
    * @param task - 要执行的任务。
    * @returns 任务结果。
    */
-  function withHostLock(alias, task) {
+  function withHostLock(alias, task, signal) {
     const previous = hostQueues.get(alias) ?? Promise.resolve()
     // 前一个任务的成败不影响后一个入队，队列只负责排序。
-    const next = previous.catch(() => {}).then(task)
-    const tail = next.catch(() => {})
+    const { result, tail } = enqueueLocked(previous, task, signal)
     hostQueues.set(alias, tail)
     tail.then(() => { if (hostQueues.get(alias) === tail) hostQueues.delete(alias) })
-    return next
+    return result
   }
 
   /**
@@ -1322,11 +1322,11 @@ export function apply(ctx, config = {}) {
       const registry = ctx.get('jobs')
       if (!registry) throw new Error(t('err.jobsUnavailable'))
       const id = registerSshJob(registry, { ...spec, command: operation }, {
-        owner: exec.agent?.id, runner: rsync ? (options) => withHostLock(record.alias, () => runner(options)) : runner,
+        owner: exec.agent?.id, runner: rsync ? (options) => withHostLock(record.alias, () => runner(options), options.signal) : runner,
       })
       return { ok: true, text: `started background job ${id}\nRead progress with job_output and stop it with job_kill.` }
     }
-    const result = await withHostLock(record.alias, () => runner({ ...spec, signal: exec.signal, onData: exec.preview }))
+    const result = await withHostLock(record.alias, () => runner({ ...spec, signal: exec.signal, onData: exec.preview }), exec.signal)
     if (result.aborted) {
       throw new Error(t('err.transferCancelled', { stderr: result.stderr?.trim() ?? '' }))
     }

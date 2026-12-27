@@ -19,7 +19,8 @@ window.__ModuleLoader__.load({
     // —— 文案：全部经宿主的 locale 服务提供，这里只维护中英两份字典 ——
     const DICT = {
       zh: {
-        importConfig: '导入 SSH config',
+        vaultTools: '保险库管理',
+        importConfig: '导入 SSH 配置',
         configPrompt: '仅导入固定主机，默认使用 SSH Agent 和严格指纹检查。请核对下方别名，确认后将自动测试连接。',
         skipped: '已跳过的段和指令',
         interactiveAuth: '手动验证（OTP）',
@@ -91,7 +92,35 @@ window.__ModuleLoader__.load({
         keyHint: '输入新私钥的保护口令。私钥保存在保险库的 keys 目录，部署仅适用于 POSIX 主机。',
         sectionTitle: 'SSH 连接',
         heading: 'SSH 连接',
-        intro: '集中管理远程主机。地址、端口、账号与口令都保存在加密保险库中，对话里只用别名。',
+        intro: '凭据加密保存在本机，对话中使用别名连接。',
+        systemInfo: '系统信息',
+        keyFile: '密钥文件',
+        vmError: '虚拟机联动检查失败',
+        more: '更多操作',
+        details: '连接详情',
+        total: '共 {count} 台',
+        reachable: '{count} 台可连接',
+        refresh: '刷新连接状态',
+        manage: '管理连接与保险库',
+        quickSearch: '搜索主机',
+        filters: '筛选',
+        allStatuses: '全部状态',
+        allAuth: '全部认证方式',
+        allTags: '全部标签',
+        reset: '重置',
+        multi: '多选',
+        done: '完成',
+        selectAll: '全选当前列表',
+        selected: '已选 {count} 台',
+        testSelected: '测试所选连接',
+        manualOnly: '此主机需单独测试',
+        testShort: '测试',
+        idle: '未检测',
+        checking: '检测中',
+        ok: '可连接',
+        fail: '失败',
+        version: '插件版本',
+        tagList: '标签',
         keyMode: '密钥保护',
         vaultDir: '保险库位置',
         add: '添加连接',
@@ -180,8 +209,7 @@ window.__ModuleLoader__.load({
         vmCompatRecheck: '重新检查',
         vmCompatChecking: '检查中…',
         sitesTitle: 'FTP 站点',
-        sitesIntro: '把 FTP / FTPS / SFTP 站点也存进同一个保险库，对话里按别名上传、下载与整理文件。'
-          + '站点凭据与 SSH 主机一样加密，浏览器永远拿不到口令。',
+        sitesIntro: '通过别名管理 FTP、FTPS 和 SFTP 文件传输。',
         sitesEmpty: '还没有配置任何 FTP 站点。',
         addSite: '添加站点',
         siteAlias: '别名',
@@ -210,6 +238,7 @@ window.__ModuleLoader__.load({
         siteUpdatedAt: '更新于',
       },
       en: {
+        vaultTools: 'Vault management',
         importConfig: 'Import SSH config',
         configPrompt: 'Import literal hosts with SSH Agent and strict host key checks. Verify these aliases before import. Settings will test the connections.',
         skipped: 'Skipped sections and directives',
@@ -282,7 +311,35 @@ window.__ModuleLoader__.load({
         keyHint: 'Enter a new key passphrase. Private keys are saved in the vault keys directory. Deployment requires a POSIX host.',
         sectionTitle: 'SSH Connections',
         heading: 'SSH Connections',
-        intro: 'Manage remote hosts in one place. Address, port, account and password live in an encrypted vault; the conversation only uses aliases.',
+        intro: 'Credentials are encrypted locally. Connect by alias in chat.',
+        systemInfo: 'System information',
+        keyFile: 'Key file',
+        vmError: 'VM check failed',
+        more: 'More actions',
+        details: 'Connection details',
+        total: 'Hosts: {count}',
+        reachable: '{count} reachable',
+        refresh: 'Refresh connections',
+        manage: 'Manage connections and vault',
+        quickSearch: 'Search hosts',
+        filters: 'Filter',
+        allStatuses: 'All statuses',
+        allAuth: 'All authentication types',
+        allTags: 'All tags',
+        reset: 'Reset',
+        multi: 'Select',
+        done: 'Done',
+        selectAll: 'Select all shown',
+        selected: '{count} selected',
+        testSelected: 'Test selected',
+        manualOnly: 'Test this host individually',
+        testShort: 'Test',
+        idle: 'Untested',
+        checking: 'Checking',
+        ok: 'Reachable',
+        fail: 'Failed',
+        version: 'Plugin version',
+        tagList: 'Tags',
         keyMode: 'Key protection',
         vaultDir: 'Vault location',
         add: 'Add connection',
@@ -371,8 +428,7 @@ window.__ModuleLoader__.load({
         vmCompatRecheck: 'Re-check',
         vmCompatChecking: 'Checking…',
         sitesTitle: 'FTP sites',
-        sitesIntro: 'FTP / FTPS / SFTP sites live in the same encrypted vault, so the conversation can upload, '
-          + 'download and tidy files by alias. Credentials are encrypted like SSH hosts and never reach the browser.',
+        sitesIntro: 'Transfer files by alias over FTP, FTPS or SFTP.',
         sitesEmpty: 'No FTP sites configured yet.',
         addSite: 'Add site',
         siteAlias: 'Alias',
@@ -408,6 +464,10 @@ window.__ModuleLoader__.load({
     // 并在语言切换时换掉 t 的引用、按 revision 重新渲染该组件。
     // 老宿主没有这个服务，所以下面保留了 fallbackT：只在这种情况下按 <html lang> 猜中英。
     const NS = 'ssh-vault'
+    const PROJECT_LINKS = [
+      ['GitHub', 'https://github.com/scientificmaniac/dsh-ssh-vault'],
+      ['npm', 'https://www.npmjs.com/package/dsh-ssh-vault'],
+    ]
     const LocaleContext = React.createContext(null)
 
     /**
@@ -415,9 +475,10 @@ window.__ModuleLoader__.load({
      * @param key - 字典键。
      * @returns 文案；两种语言都缺该键时返回键名本身。
      */
-    const fallbackT = (key) => {
+    const fallbackT = (key, vars) => {
       const lang = String(globalThis.document?.documentElement?.lang ?? '').toLowerCase().startsWith('zh') ? 'zh' : 'en'
-      return DICT[lang]?.[key] ?? DICT.zh[key] ?? key
+      const template = DICT[lang]?.[key] ?? DICT.zh[key] ?? key
+      return vars ? template.replace(/\{(\w+)\}/g, (match, name) => vars[name] ?? match) : template
     }
 
     /** 组件内取 t：优先用 withLocale 注入的那个；语言切换后它的引用会变，从而触发重渲染。 */
@@ -462,18 +523,8 @@ window.__ModuleLoader__.load({
     }
 
     const S = {
-      page: { display: 'flex', flexDirection: 'column', gap: '14px', color: C.text, fontSize: '13px', lineHeight: 1.6 },
-      head: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' },
-      h: { margin: 0, fontSize: '15px', fontWeight: 600, color: C.text },
-      titleRow: { display: 'flex', alignItems: 'center', gap: '8px' },
-      titleIcon: { flex: 'none', color: C.text },
-      intro: { margin: '4px 0 0', color: C.textDim, maxWidth: '62ch' },
-      meta: {
-        marginTop: '6px', color: C.textDim, fontSize: '12px',
-        // 第一行（版本 + 密钥保护）保持单行；全角空格也是可换行点，必须显式禁掉。
-        whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-      },
-      metaBlock: { display: 'flex', flexDirection: 'column', minWidth: 0 },
+      page: { display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0, color: C.text, fontSize: '13px', lineHeight: 1.6 },
+      h: { margin: 0, fontSize: '18px', fontWeight: 600, color: C.text, lineHeight: 1.45 },
       metaRow: { display: 'flex', alignItems: 'center', gap: '8px', marginTop: '2px', color: C.textDim, fontSize: '12px', minWidth: 0 },
       metaPath: { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 },
       miniButton: {
@@ -481,7 +532,7 @@ window.__ModuleLoader__.load({
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
         height: '22px', padding: '0 8px',
         border: `0.5px solid ${C.border}`, borderRadius: C.radiusSm,
-        background: 'transparent', color: C.text,
+        color: C.text,
         font: 'inherit', fontSize: '11px', lineHeight: '16px', cursor: 'pointer', whiteSpace: 'nowrap',
       },
       button: {
@@ -490,30 +541,28 @@ window.__ModuleLoader__.load({
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
         height: '28px', padding: '0 10px',
         border: `0.5px solid ${C.border}`, borderRadius: C.radiusSm,
-        background: 'transparent', color: C.text,
+        color: C.text,
         font: 'inherit', fontSize: '12px', lineHeight: '18px', cursor: 'pointer', whiteSpace: 'nowrap',
       },
       primary: {
         // 与宿主 .primary 对齐：专用填充色与专用前景色，都不写死。
-        border: 'none', background: C.primaryFill, color: C.primaryText,
+        border: 'none', color: C.primaryText,
       },
       danger: { borderColor: C.bad, color: C.bad },
       card: { border: `0.5px solid ${C.borderSubtle}`, borderRadius: C.radiusMd, background: C.surface, padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' },
-      hostBlock: { display: 'flex', flexDirection: 'column', gap: '8px' },
       // 分区之间用一条分隔线划开：主机与 FTP 站点是两套独立的概念，
       // 只靠间距分隔时，滚到中间会分不清哪些卡片属于哪一节。
       section: { display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px', paddingTop: '16px', borderTop: `0.5px solid ${C.borderSubtle}` },
-      sectionHead: { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' },
-      sectionTitle: { margin: 0, fontSize: '13px', fontWeight: 600, color: C.text },
-      sectionIntro: { margin: '4px 0 0', fontSize: '12px', color: C.textDim, lineHeight: 1.5, maxWidth: '68ch' },
+      sectionHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' },
+      sectionTitle: { margin: 0, fontSize: '14px', fontWeight: 600, color: C.text },
+      sectionIntro: { margin: '2px 0 0', fontSize: '12px', color: C.textDim, lineHeight: 1.5 },
       cardHead: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
       alias: { fontWeight: 600, fontSize: '13px' },
-      badge: { border: `0.5px solid ${C.border}`, borderRadius: '999px', padding: '1px 8px', fontSize: '11px', color: C.textDim },
-      kv: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 12px', color: C.textDim, fontSize: '12px' },
+      badge: { borderRadius: '5px', padding: '1px 6px', fontSize: '11px', color: C.textDim, background: C.surface },
       row: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' },
       form: { border: `0.5px solid ${C.border}`, borderRadius: C.radiusMd, background: C.surfaceStrong, padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' },
-      fields: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: '10px' },
-      field: { display: 'flex', flexDirection: 'column', gap: '3px' },
+      fields: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(190px, 100%), 1fr))', gap: '10px' },
+      field: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 },
       label: { fontSize: '12px', color: C.textDim },
       input: {
         // 与宿主 .wrap / .input 对齐：bg-layer-1 底、border-l4 描边、label-primary 字。
@@ -554,17 +603,216 @@ window.__ModuleLoader__.load({
       return entry.detail ? `${head}：${entry.detail}` : head
     }
 
+    // 侧栏使用宿主前景色。
+    function SshSettingsIcon({ size = 16 } = {}) {
+      return h('svg', {
+        viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor',
+        strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true,
+        style: { display: 'block', flex: 'none' },
+      },
+      h('path', { d: 'M10 19H4.5A2.5 2.5 0 0 1 2 16.5v-10A2.5 2.5 0 0 1 4.5 4h14A2.5 2.5 0 0 1 21 6.5V8M6 9l3 2.5L6 14' }),
+      h('rect', { x: 13, y: 14, width: 9, height: 7, rx: 1.6 }),
+      h('path', { d: 'M15 14v-1.5a2.5 2.5 0 0 1 5 0V14' }))
+    }
+
+    const GLYPHS = {
+      refresh: 'M20 10A8 8 0 0 0 6.5 6L4 9m0-5v5h5m-5 5a8 8 0 0 0 13.5 4l2.5-3m0 5v-5h-5',
+      settings: 'M10 2h4l.7 2.4 2.2 1.3 2.5-.5 2 3.6-1.7 1.9v2.6l1.7 1.9-2 3.6-2.5-.5-2.2 1.3L14 22h-4l-.7-2.4-2.2-1.3-2.5.5-2-3.6 1.7-1.9v-2.6L2.6 8.8l2-3.6 2.5.5 2.2-1.3L10 2Zm5.4 10a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 0 1 6.8 0Z',
+      search: 'M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0M16 16l5 5',
+      plus: 'M5 12h14M12 5v14',
+      filter: 'M3 6h3m5 0h10M3 17h10m5 0h3M11 6a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M18 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+      select: 'M17 3H6Q3 3 3 6v12q0 3 3 3h12q3 0 3-3v-7M8 11l4 4 9-10',
+      close: 'M6 6l12 12M18 6 6 18',
+      up: 'M6 15l6-6 6 6',
+      down: 'M6 9l6 6 6-6',
+      more: 'M5 12h.02M12 12h.02M19 12h.02',
+      external: 'M14 4h6v6M20 4 10 14M10 5H5v14h14v-5',
+      edit: 'M4 16 16.5 3.5a2 2 0 0 1 3 3L7 19l-4 1Zm10-10 3 3',
+      key: 'M16 14a6 6 0 1 0-6-6q0 1 .3 2L3 17v4h4v-3h3l4.3-4.3Q15 14 16 14Z M17.5 6.5h.1',
+      ssh: 'M4 5l7 7-7 7m9 0h7',
+      folder: 'M2 19V5h7l2 2h11v12Z',
+      remove: 'M3 6h18M9 6V3h6v3m-9 0 1 15h10l1-15m-8 4v7m4-7v7',
+      info: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 8h.01',
+    }
+
+    const icon = (name, size = 16) => h('svg', {
+      width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+      strokeWidth: name === 'more' ? 3.8 : 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
+      'aria-hidden': true, style: { flex: 'none' },
+    }, h('path', { d: GLYPHS[name] }))
+
+    // 优先用已有体检结果，只在缺少系统信息时参考本地别名与标签。图标不触发网络请求。
+    function ConnectionIcon({ host, health }) {
+      if (!host) return h('span', { className: 'sv-logo', style: { display: 'flex', color: C.textDim } }, icon('folder', 30))
+      const detected = health?.status === 'ok' && health.detail?.match(/^(?:os:|Caption=)[ \t]*(.+)$/im)?.[1]
+      const hint = detected || [host.alias, ...host.tags, host.description].join(' ')
+      const os = hint.match(/(?:^|[^a-z])(centos|ubuntu|debian|rocky|kali|windows|win(?=\d|\b|_))/i)?.[1].toLowerCase() ?? ''
+      const path = (fill, d) => h('path', { fill, d })
+      let shape
+      if (/^win/.test(os)) {
+        shape = path('#1684df', 'M3 3h12v12H3zm14 0h12v12H17zM3 17h12v12H3zm14 0h12v12H17z')
+      } else if (os.startsWith('centos')) {
+        shape = ['#a12d94', '#e9a814', '#2874a6', '#78a834'].map((fill, i) =>
+          h('path', { key: i, fill, transform: `rotate(${i * 90} 16 16)`,
+            d: 'M16 0l3.6 3.6h-7.2zm-5 4.8h4.4V14l-7-7Zm5.6 0H21l2.6 2.6-7 6.6ZM4.8 4.8h4.5L6.7 7.4l7.1 7.9h-9Z' }))
+      } else if (os.startsWith('ubuntu')) {
+        shape = h('g', { transform: 'rotate(-30 16 16)' },
+          h('circle', { fill: '#e85420', cx: 16, cy: 16, r: 15 }),
+          h('circle', { fill: 'none', stroke: '#fff', strokeWidth: 3, cx: 16, cy: 16, r: 7.9 }),
+          ...[0, 120, 240].map(a => h('g', { key: a, transform: `rotate(${a} 16 16)`, stroke: '#e85420', strokeWidth: 1.2 },
+            h('circle', { cx: 16, cy: 6.5, r: 2.9, fill: '#fff' }), h('path', { d: 'M16 20v7' }))))
+      } else if (os.startsWith('debian')) {
+        shape = path('#d61955', 'M21 31C8 29 2 19 5 10 7 3 14 0 21 3c8 3 9 11 4 16-4 4-11 3-13-2-2-5 2-9 6-8-3 0-6 4-4 7 2 4 7 4 9 0 3-5 0-11-6-11C11 5 7 10 8 17c0 6 6 12 13 14ZM17 14c1 2 3 1 4-1 0 3-3 5-4 1Z')
+      } else if (os.startsWith('rocky')) {
+        shape = h('g', null, h('circle', { cx: 16, cy: 16, r: 14.5, fill: '#19ad8c' }),
+          path('#fff', 'M3.2 22.9 16 10l9.5 9.5-4.2 4.2-5.3-5.3-9.3 9.3Z'))
+      } else if (os === 'kali') {
+        shape = h('g', null, h('circle', { cx: 16, cy: 16, r: 15, fill: '#3876bc' }),
+          path('#fff', 'M4 9c6 3 10 0 15 4l-3-4 8 4 4 5-6-2-1 2c-6-4-10 3-1 9-11-4-8-13-1-12C14 11 8 14 4 9Z'))
+      }
+      return h('span', { className: 'sv-logo', style: { flex: 'none', color: C.textDim } },
+        shape ? h('svg', { width: 30, height: 30, viewBox: '0 0 32 32', 'aria-hidden': true, style: { display: 'block' } }, shape)
+          : h(SshSettingsIcon, { size: 30 }))
+    }
+
+    function ConnectionMenu({ alias, children }) {
+      const t = useT()
+      const [open, setOpen] = useState(false)
+      const wrapper = useRef(null)
+      const button = useRef(null)
+      const popup = useRef(null)
+      useEffect(() => {
+        if (!open || !popup.current) return
+        const menu = popup.current
+        // 设置内容在可滚动面板内，尽量向有空间的一侧打开。
+        const box = wrapper.current.getBoundingClientRect()
+        const height = menu.offsetHeight
+        if (box.bottom + height > window.innerHeight && box.top >= height) menu.style.bottom = '100%'
+        menu.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        const dismiss = event => { if (!wrapper.current?.contains(event.target)) setOpen(false) }
+        document.addEventListener('pointerdown', dismiss)
+        return () => document.removeEventListener('pointerdown', dismiss)
+      }, [open])
+
+      return h('div', {
+        ref: wrapper, className: 'sv-end', style: { position: 'relative' },
+        onBlur: e => { if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false) },
+        onKeyDown: e => {
+          if (open && e.key === 'Escape') {
+            e.stopPropagation()
+            setOpen(false)
+            button.current?.focus()
+          }
+        },
+      },
+      h('button', {
+        ref: button, type: 'button', className: 'sv-btn sv-icon', title: t('more'),
+        'aria-label': alias + ' · ' + t('more'), 'aria-expanded': open, onClick: () => setOpen(!open),
+      }, icon('more', 19)),
+      open && h('div', {
+        className: 'sv-menu', ref: popup, role: 'group', 'aria-label': t('more'),
+        onClick: e => {
+          if (e.target.closest('button')) { setOpen(false); button.current?.focus() }
+        },
+      }, children))
+    }
+
     // inline style 表达不了的状态。选择器与宿主的 hover / active / disabled 行为对齐：
     // 主按钮用 data-variant 排除，改走宿主自己的 button-primary-hover。
     const SCOPE = 'dsh-ssh-vault'
+    // 容器宽度取决于设置侧栏，不能用整个桌面窗口的宽度决定布局。
+    const LIST_CSS = `
+      .${SCOPE} { container: sv-list / inline-size; min-width: 0; overflow-wrap: anywhere; }
+      .${SCOPE} .sv-bar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+      .${SCOPE} .sv-grow { flex: 1; min-width: 0; }
+      .${SCOPE} .sv-btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+        flex: none; box-sizing: border-box; min-height: 34px; padding: 0 11px;
+        appearance: none; border: 1px solid ${C.border};
+        border-radius: ${C.radiusSm}; cursor: pointer; color: ${C.text};
+        font: inherit; font-weight: 500; line-height: 1.4; white-space: nowrap; text-decoration: none;
+      }
+      .${SCOPE} .sv-btn[aria-expanded=true], .${SCOPE} .sv-btn[aria-pressed=true],
+      .${SCOPE} a.sv-btn:hover { background: ${C.surface}; border-color: ${C.border}; }
+      .${SCOPE} .sv-icon { width: 32px; padding: 0; color: ${C.textDim}; border-color: transparent; }
+      .${SCOPE} .sv-search { padding: 0 11px; border-radius: ${C.radiusMd}; color: ${C.textDim}; background: ${C.surface}; }
+      .${SCOPE} .sv-search:focus-within { outline: 1px solid ${C.border}; }
+      .${SCOPE} .sv-search input {
+        min-width: 0; width: 100%; height: 35px; margin: 0; padding: 0;
+        font: inherit; color: ${C.text}; background: transparent; border: none; box-shadow: none;
+      }
+      .${SCOPE} .sv-filters { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) auto; gap: 8px; margin-top: 10px; }
+      .${SCOPE} .sv-item { padding: 0; }
+      .${SCOPE} .sv-item + .sv-item { border-top: 1px solid ${C.border}; }
+      .${SCOPE} .sv-line { min-height: 68px; }
+      .${SCOPE} .sv-name {
+        display: flex; align-items: center; gap: 14px; padding: 6px 3px;
+        background: transparent; text-align: left; white-space: normal; border: 0;
+        border-radius: ${C.radiusMd}; cursor: pointer; font: inherit; color: inherit;
+      }
+      .${SCOPE} .sv-name[aria-pressed=true] { background: ${C.surface}; }
+      .${SCOPE} .sv-name strong { font-size: 14px; font-weight: 600; line-height: 1.45; }
+      .${SCOPE} .sv-name .sv-chevron { visibility: hidden; }
+      .${SCOPE} .sv-name:is(:hover,:focus-visible,[aria-expanded=true]) .sv-chevron { visibility: visible; }
+      .${SCOPE} .sv-stat { display: block; color: ${C.textDim}; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; margin-top: 2px; }
+      .${SCOPE} .sv-status { width: 82px; font-size: 12px; flex: none; gap: 7px; }
+      .${SCOPE} .sv-test { min-height: 29px; min-width: 59px; font-size: 12.5px; }
+      .${SCOPE} .sv-menu {
+        position: absolute; right: 0; z-index: 10; width: min(178px, 84cqi); max-height: 75vh; overflow-y: auto;
+        background: var(--dsw-alias-bg-layer-1, Canvas); border: 1px solid ${C.borderSubtle};
+        border-radius: 11px; box-shadow: 0 5px 24px rgba(0,0,0,.14); padding: 5px;
+      }
+      .${SCOPE} .sv-menu button { width: 100%; min-height: 32px; white-space: normal; justify-content: flex-start; border: none; }
+      .${SCOPE} .sv-menu hr { border: none; border-top: 1px solid ${C.borderSubtle}; margin: 4px 6px; }
+      .${SCOPE} .sv-detail { display: grid; grid-template-columns: minmax(0, 8em) minmax(0,1fr); gap: 6px 16px; font-size: 12px; }
+      .${SCOPE} .sv-footer { border-top: 1px solid ${C.border}; padding-top: 12px; flex-wrap: wrap; }
+      .${SCOPE} .sv-footer .sv-btn { min-height: 29px; font-size: 12px; padding: 0 9px; }
+      .${SCOPE} .sv-filters select { min-width: 0; }
+      .${SCOPE} .sv-panels { border: 1px solid ${C.border}; border-radius: ${C.radiusMd}; padding: 12px; }
+      .${SCOPE} .sv-panels > div:not([hidden]) { margin-top: 12px; }
+      .${SCOPE} .sv-panels .sv-tab { min-height: 29px; font-size: 12px; padding: 0 8px; border: none; }
+      .${SCOPE} .sv-info:not([hidden]) { display: grid; gap: 10px; font-size: 12px; }
+      .${SCOPE} .sv-info-row { display: grid; grid-template-columns: 8em minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
+      .${SCOPE} .sv-extra { display: grid; gap: 8px; padding-bottom: 12px; }
+      .${SCOPE} .sv-extra:empty { display: none; }
+      @container sv-list (max-width: 500px) {
+        .${SCOPE} .sv-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+        .${SCOPE} .sv-bar { gap: 5px; }
+        .${SCOPE} .sv-name { gap: 9px; }
+        .${SCOPE} .sv-info-row { grid-template-columns: minmax(0, 1fr) auto; }
+        .${SCOPE} .sv-info-row > :first-child { grid-column: 1 / -1; }
+        .${SCOPE} .sv-status { width: 66px; }
+        .${SCOPE} .sv-test { min-width: 49px; padding: 0 8px; }
+      }
+      @container sv-list (max-width: 420px) {
+        .${SCOPE} .sv-label, .${SCOPE} .sv-chevron { display: none; }
+        .${SCOPE} .sv-toolbar .sv-btn, .${SCOPE} .sv-add { width: 34px; padding: 0; }
+        .${SCOPE} .sv-toolbar .sv-btn.sv-filtered { width: auto; padding: 0 6px; }
+        .${SCOPE} .sv-line { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 3px 6px; padding: 7px 0; }
+        .${SCOPE} .sv-name { grid-area: 1/1/3/2; }
+        .${SCOPE} .sv-name strong { font-size: 13px; }
+        .${SCOPE} .sv-stat { font-size: 11.5px; }
+        .${SCOPE} .sv-status { grid-area: 1/2; justify-content: center; width: auto; }
+        .${SCOPE} .sv-line:not(:has(.sv-test)) .sv-status { grid-row: 1/3; }
+        .${SCOPE} .sv-test { grid-area: 2/2; }
+        .${SCOPE} .sv-end { grid-area: 1/3/3/4; }
+        .${SCOPE} .sv-detail { column-gap: 9px; }
+      }
+      @container sv-list (max-width: 315px) {
+        .${SCOPE} .sv-logo { display: none; }
+      }
+    `
     const CSS = [
       `.${SCOPE} button { transition: background-color .12s ease, border-color .12s ease; }`,
+      `.${SCOPE} :is(button, select) { background: transparent; }`,
       `.${SCOPE} button:not([data-variant="primary"]):hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,0.12)); }`,
       `.${SCOPE} button:not([data-variant="primary"]):active:not(:disabled) { background: var(--dsw-alias-interactive-bg-active, rgba(127,127,127,0.18)); }`,
-      `.${SCOPE} button[data-variant="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, var(--dsw-alias-button-primary-fill, #4f7cff)); }`,
+      `.${SCOPE} button[data-variant="primary"] { background: ${C.primaryFill}; }`,
+      `.${SCOPE} button[data-variant="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, ${C.primaryFill}); }`,
       `.${SCOPE} button:disabled { opacity: .4; cursor: not-allowed; }`,
-      `.${SCOPE} button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, currentColor); outline-offset: 1px; }`,
-      `.${SCOPE} input::placeholder { color: var(--dsw-alias-label-dimmed, currentColor); }`,
+      `.${SCOPE} :is(button, a, summary, input):focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, currentColor); outline-offset: 1px; }`,
+      `.${SCOPE} input::placeholder { color: var(--dsw-alias-label-tertiary, ${C.textDim}); }`,
+      LIST_CSS,
     ].join('\n')
 
     /**
@@ -683,8 +931,74 @@ window.__ModuleLoader__.load({
       if (status.state === 'ready') return t('vmCompatReady').replace('{version}', String(status.version ?? '—'))
       if (status.state === 'degraded') return t('vmCompatDegraded').replace('{version}', String(status.version ?? '—'))
       if (status.state === 'incompatible') return t('vmCompatIncompatible')
+      if (status.state === 'error') return t('vmError')
       if (status.state === 'disabled') return t('vmCompatDisabled')
       return t('vmCompatUnavailable')
+    }
+
+    /** SSH 和 FTP 共用双行列表，敏感操作放在更多菜单。 */
+    function ConnectionRow({ host, site, health, test, editing, onTest, onEdit, onRemove, actions, panel, choice, children }) {
+      const t = useT()
+      const [expanded, setExpanded] = useState(false)
+      const [showTest, setShowTest] = useState(false)
+      const record = host ?? site
+      const running = test?.status === 'running'
+      const resultLabel = site
+        ? t(test?.status === 'ok' ? 'siteTestOk' : 'siteTestFail')
+        : t(test?.status === 'ok' ? 'testOk' : 'testFail')
+      const status = (site ? (running ? 'checking' : test?.status) : health?.status) ?? 'idle'
+      const color = HEALTH_DOT[status].background
+      const statusText = site ? (!test ? t('healthIdle') : running ? t('testing') : resultLabel) : healthTitle(health, t)
+      const address = `${record.host}:${record.port || '—'}`
+      const endpoint = record.username ? `${record.username}@${address}` : address
+      const protocol = site?.protocol === 'ftps' ? `ftps:${site.ftpsMode || 'explicit'}` : site?.protocol
+      const subtitle = [endpoint, host?.shell || protocol].filter(Boolean).join(' · ')
+      const toggle = () => setExpanded(!expanded)
+      const field = (label, value) => value ? [
+        h('span', { key: label, style: S.label }, t(label)), h('span', { key: label + '-value' }, value),
+      ] : null
+      return h('div', { className: 'sv-item', role: 'group', 'aria-label': record.alias },
+        h('div', { className: 'sv-bar sv-line' },
+          h('button', {
+            className: 'sv-name sv-grow', title: choice?.disabled ? t('manualOnly') : subtitle,
+            'aria-expanded': choice ? undefined : expanded, 'aria-pressed': choice?.checked,
+            disabled: choice?.disabled, onClick: choice ? choice.onChange : toggle,
+          },
+          h(ConnectionIcon, { host, health }),
+          h('span', { className: 'sv-grow' },
+            h('span', { className: 'sv-bar' }, h('strong', null, record.alias),
+              !choice && h('span', { className: 'sv-chevron', style: S.label }, icon(expanded ? 'up' : 'down', 13))),
+            h('span', { className: 'sv-stat' }, subtitle))),
+          h('span', { className: 'sv-bar sv-status', style: { color }, title: statusText },
+            h('span', { style: { ...S.dot, background: color } }), t(status)),
+          !choice && h('button', {
+            className: 'sv-btn sv-test', disabled: status === 'checking', title: t('test'),
+            'aria-label': `${t('test')} ${record.alias}`, onClick: () => { setShowTest(true); onTest() },
+          }, t('testShort')),
+          choice ? h('input', { type: 'checkbox', className: 'sv-end', 'aria-label': record.alias, ...choice })
+            : h(ConnectionMenu, { alias: record.alias },
+              h('button', { className: 'sv-btn', onClick: toggle }, icon('info'), t('details')),
+              h('button', { className: 'sv-btn', onClick: onEdit }, icon('edit'), editing ? t('cancel') : t('edit')),
+              actions,
+              h('hr'),
+              h('button', { className: 'sv-btn', style: { color: C.bad }, onClick: onRemove }, icon('remove'), t('remove')))),
+        h('div', { className: 'sv-extra' },
+          host?.pendingCleanup ? h('strong', { style: S.badText }, t('cleanupBadge')) : null,
+          site?.protocol === 'ftp' ? h('strong', { style: S.badText }, t('siteCleartextBadge')) : null,
+          site?.insecure ? h('strong', { style: S.badText }, t('siteInsecureBadge')) : null,
+          expanded && h('div', { className: 'sv-detail' },
+            field('host', endpoint), field('authType', authBadges(record, t).join(' · ')),
+            field('shellLabel', host?.shell), field('jump', host?.jump),
+            field('siteProtocol', protocol), field('siteRootBadge', site?.rootPath),
+            field('description', record.description), field('tagList', record.tags.join(', ')),
+            field('updatedAt', record.updatedAt?.slice(0, 19).replace('T', ' '))),
+          showTest && test && !running ? h('div', { role: 'status' },
+            h('div', { className: 'sv-bar' },
+              h('span', { className: 'sv-grow', style: test.status === 'ok' ? S.okText : S.badText }, resultLabel),
+              h('button', { className: 'sv-btn sv-icon', 'aria-label': t('done'), onClick: () => setShowTest(false) }, icon('close'))),
+            test.detail ? h('pre', { style: S.pre }, test.detail) : null,
+            test.notes?.length ? h('pre', { style: S.pre }, test.notes.join('\n')) : null) : null,
+          panel, children))
     }
 
     /** 新增／编辑表单。 */
@@ -1416,18 +1730,29 @@ window.__ModuleLoader__.load({
       const [form, setForm] = useState(null)
       const [query, setQuery] = useState('')
       const [identity, setIdentity] = useState(null)
-      const filtered = state.hosts.filter((host) => [host.alias, host.description, ...host.tags]
-        .some((value) => String(value ?? '').toLowerCase().includes(query.trim().toLowerCase())))
       const [tests, setTests] = useState({})
       /** 站点分区的表单与测试结果，与主机那一套完全分开。 */
       const [siteForm, setSiteForm] = useState(null)
       const [siteTests, setSiteTests] = useState({})
       /** 「重新检查」按钮的进行中状态。 */
-      const [vmCheck, setVmCheck] = useState('idle')
+      const [vmCheck, setVmCheck] = useState({ busy: false, error: '' })
       // 打开按钮的反馈必须留在按钮旁边：失败信息若只出现在页顶，点按钮的人看不到。
       const [openState, setOpenState] = useState({ status: 'idle', detail: '' })
       /** 每台主机的连通体检结果：alias -> { status, detail }。 */
       const [health, setHealth] = useState({})
+      const [manage, setManage] = useState(null)
+      const [showFilters, setShowFilters] = useState(false)
+      const [filters, setFilters] = useState({})
+      const [selected, setSelected] = useState(null)
+      const [batchBusy, setBatchBusy] = useState(false)
+      const [refreshing, setRefreshing] = useState(false)
+      const [refreshId, setRefreshId] = useState(0)
+      const needle = query.trim().toLowerCase()
+      const filtered = state.hosts.filter((host) =>
+        (!filters.status || (health[host.alias]?.status ?? 'idle') === filters.status)
+        && (!filters.auth || host.authType === filters.auth)
+        && (!filters.tag || host.tags.includes(filters.tag))
+        && [host.alias, host.description, ...host.tags].some((value) => String(value ?? '').toLowerCase().includes(needle)))
 
       const load = useCallback(async () => {
         const result = await call('list', undefined, tRef.current)
@@ -1440,6 +1765,12 @@ window.__ModuleLoader__.load({
             setSiteTests({})
             setHealth({})
             setQuery('')
+            setManage(null)
+            setSelected(null)
+            setShowFilters(false)
+            setFilters({})
+            setVmCheck({ busy: false, error: '' })
+            setOpenState({ status: 'idle', detail: '' })
           }
           if (result.value.hosts.some((host) => host.manualProbe)) {
             setHealth((current) => {
@@ -1450,6 +1781,7 @@ window.__ModuleLoader__.load({
           }
           setState({
             status: 'ready',
+            loadedAt: new Date().toTimeString().slice(0, 8),
             locked: result.value.locked === true,
             terminal: result.value.terminal === true,
             hosts: result.value.hosts,
@@ -1475,11 +1807,10 @@ window.__ModuleLoader__.load({
        * 这里带 `refresh: true` 强制重新读目录与清单。
        */
       const recheckVm = async () => {
-        setVmCheck('checking')
+        setVmCheck({ busy: true, error: '' })
         const result = await call('vmStatus', { refresh: true }, tRef.current)
-        setVmCheck('idle')
+        setVmCheck({ busy: false, error: result.ok ? '' : result.error })
         if (result.ok) setState((current) => ({ ...current, vmControl: result.value }))
-        else setState((current) => ({ ...current, error: result.error }))
       }
 
       useEffect(() => { load() }, [load])
@@ -1513,7 +1844,10 @@ window.__ModuleLoader__.load({
       // 依赖里带 updatedAt：编辑连接改的是地址/端口/凭据，别名并不变。只看别名的话
       // 保存后不会重测，旧的红点就一直留在那里。
       const aliasKey = state.hosts.map((host) => `${host.alias}|${host.updatedAt}`).join(',')
+      const batchId = useRef(0)
       useEffect(() => {
+        batchId.current++
+        setBatchBusy(false)
         if (state.status !== 'ready' || state.hosts.length === 0) return undefined
         let cancelled = false
         const run = async () => {
@@ -1524,9 +1858,30 @@ window.__ModuleLoader__.load({
           }
         }
         run()
-        return () => { cancelled = true }
+        return () => { cancelled = true; batchId.current++ }
         // 用 aliasKey 而不是 state.hosts：数组引用每次渲染都变，会变成无限重测。
-      }, [aliasKey, state.status, measureHost])
+      }, [aliasKey, state.status, refreshId, measureHost])
+
+      const checking = state.hosts.some((host) => health[host.alias]?.status === 'checking')
+      const refresh = async () => {
+        setRefreshing(true)
+        await load()
+        setRefreshId((value) => value + 1)
+        setRefreshing(false)
+      }
+
+      // 多选仅对当前可见且可自动体检的主机生效，切换列表或锁库后停止余下的任务。
+      const eligible = filtered.filter((host) => !host.manualProbe).map((host) => host.alias)
+      const targets = selected ? eligible.filter((alias) => selected.includes(alias)) : []
+      const testSelected = async () => {
+        const id = ++batchId.current
+        setBatchBusy(true)
+        for (const alias of targets) {
+          if (batchId.current !== id) return
+          await measureHost(alias)
+        }
+        if (batchId.current === id) setBatchBusy(false)
+      }
 
       const runTest = async (alias) => {
         setTests((map) => ({ ...map, [alias]: { status: 'running' } }))
@@ -1579,71 +1934,94 @@ window.__ModuleLoader__.load({
         await load()
       }
 
-      // 终端图标：设置导航项的图标由 shell 按 section id 绘制，插件无法覆盖
-      // （settings.section 的注册选项只有 id / order / label），所以在页面标题旁补一个。
-      const terminalIcon = h('svg', {
-        viewBox: '0 0 24 24', width: 18, height: 18, style: S.titleIcon, 'aria-hidden': true,
-        fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round',
-      },
-      h('rect', { x: 2.5, y: 4.5, width: 19, height: 15, rx: 2.5 }),
-      h('path', { d: 'M6.5 9.5l3 2.5-3 2.5' }),
-      h('path', { d: 'M12.5 14.5h5' }))
-
       const openVault = async () => {
         setOpenState({ status: 'working', detail: '' })
         const result = await call('openVault', undefined, t)
         setOpenState(result.ok ? { status: 'ok', detail: '' } : { status: 'fail', detail: result.error })
       }
 
+      const footer = h('div', { className: 'sv-bar sv-footer' },
+        h('span', { className: 'sv-grow', style: S.label },
+          state.loadedAt ? `${t('updatedAt')} ${state.loadedAt}` : null),
+        ...PROJECT_LINKS.map(([name, href]) => h('a', {
+          key: name, href, title: href, target: '_blank', rel: 'noopener noreferrer', className: 'sv-btn',
+        }, name, icon('external', 13))))
+
       if (state.locked) return h('div', { className: SCOPE, style: S.page },
         h('style', null, CSS), h('h3', { style: S.h }, t('heading')),
-        h(VaultControls, { key: 'unlock', state, reload: load }))
+        h(VaultControls, { key: 'unlock', state, reload: load }), footer)
 
-      const metaText = `dsh-ssh-vault v${state.version}　·　${t('keyMode')}: ${state.keyMode}`
-
-      const header = h('div', { style: S.head },
-        h('div', { style: { minWidth: 0 } },
-          h('div', { style: S.titleRow }, terminalIcon, h('h3', { style: S.h }, t('heading'))),
-          h('p', { style: S.intro }, t('intro')),
-          state.status === 'ready' && state.error.length === 0
-            ? h('div', { style: S.metaBlock },
-              h('div', { style: S.meta, title: metaText }, metaText),
-              h('div', { style: S.metaRow },
-                h('span', { style: S.metaPath, title: state.vaultDir }, `${t('vaultDir')}: ${state.vaultDir}`),
-                h('button', {
-                  style: S.miniButton,
-                  disabled: openState.status === 'working',
-                  onClick: openVault,
-                }, openState.status === 'working' ? t('openWorking') : t('openVault')),
-                openState.status === 'ok' ? h('span', { key: 'open-ok', style: S.okText }, t('openDone')) : null,
-                openState.status === 'fail'
-                  ? h('span', {
-                    key: 'open-fail',
-                    title: openState.detail,
-                    style: { ...S.badText, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-                  }, openState.detail)
-                  : null),
-              // 虚拟机联动是**可选项**：这一行只陈述事实，不提供任何会改变 SSH 配置的动作。
-              // 兼容层不可用时这里显示「未安装」，下面的主机管理完全不受影响。
-              state.vmControl === null
-                ? null
-                : h('div', { key: 'vm-compat', style: S.metaRow },
-                  h('span', null, t('vmCompat')),
-                  h('span', {
-                    style: { ...S.metaPath, flex: '0 1 auto' },
-                    title: typeof state.vmControl.message === 'string' ? state.vmControl.message : '',
-                  }, vmCompatText(state.vmControl, t)),
-                  h('button', {
-                    style: S.miniButton,
-                    disabled: vmCheck === 'checking',
-                    onClick: recheckVm,
-                  }, vmCheck === 'checking' ? t('vmCompatChecking') : t('vmCompatRecheck'))))
-            : null),
+      const ready = state.status === 'ready'
+      const header = h('div', { className: 'sv-bar' },
+        h('div', { className: 'sv-grow' },
+          h('h3', { style: S.h, title: t('intro') }, t('heading')),
+          ready && !state.error && h('div', { style: S.metaRow },
+            t('total', { count: state.hosts.length }),
+            h('span', { className: 'sv-bar', style: { color: C.ok } },
+              h('span', { style: { ...S.dot, background: C.ok } }),
+              t('reachable', { count: state.hosts.filter((host) => health[host.alias]?.status === 'ok').length })))),
+        h('button', { className: 'sv-btn sv-icon', title: t('refresh'), 'aria-label': t('refresh'),
+          disabled: !ready || refreshing || checking || batchBusy, onClick: refresh }, icon('refresh')),
+        h('button', { className: 'sv-btn sv-icon', title: t('manage'), 'aria-label': t('manage'),
+          'aria-expanded': !!manage, onClick: () => setManage(manage ? null : 'systemInfo') }, icon('settings')),
         h('button', {
-          'data-variant': 'primary',
-          style: { ...S.button, ...S.primary },
-          onClick: () => setForm({ mode: 'new', record: null }),
-        }, t('add')))
+          className: 'sv-btn sv-add', 'data-variant': 'primary', style: S.primary,
+          title: t('add'), 'aria-label': t('add'), 'aria-expanded': form?.mode === 'new',
+          onClick: () => { setManage(null); setForm(form?.mode === 'new' ? null : { mode: 'new', record: null }) },
+        }, icon('plus'), h('span', { className: 'sv-label' }, t('add'))))
+
+      const protection = state.keyMode === 'dpapi' ? 'DPAPI'
+        : state.keyMode === 'passphrase' ? t('master')
+          : state.keyMode === 'file' ? t('keyFile') : state.keyMode
+      const vm = state.vmControl
+      const infoRow = (label, value, action) => h('div', { className: 'sv-info-row' },
+        h('span', { style: S.label }, t(label)), h('span', null, value), action)
+      const systemInfo = h('div', { className: 'sv-info', hidden: manage !== 'systemInfo' },
+        state.version ? infoRow('version', `dsh-ssh-vault v${state.version}`) : null,
+        protection ? infoRow('keyMode', protection) : null,
+        state.vaultDir ? infoRow('vaultDir', state.vaultDir,
+          h('button', { style: S.button, disabled: openState.status === 'working', onClick: openVault },
+            openState.status === 'working' ? t('openWorking') : t('openVault'))) : null,
+        openState.status === 'ok' ? h('span', { role: 'status', style: S.okText }, t('openDone')) : null,
+        openState.status === 'fail' ? h('span', { role: 'alert', style: S.badText }, openState.detail) : null,
+        vm ? infoRow('vmCompat',
+          h('span', { title: vm.message }, vmCompatText(vm, t)),
+          h('button', { style: S.button, disabled: vmCheck.busy, onClick: recheckVm },
+            vmCheck.busy ? t('vmCompatChecking') : t('vmCompatRecheck'))) : null,
+        vmCheck.error ? h('span', { role: 'alert', style: S.badText }, vmCheck.error) : null)
+
+      const filterCount = Object.values(filters).filter(Boolean).length
+      const filterSelect = (key, title, options, label = (value) => value) => h('select', {
+        style: S.input, 'aria-label': t(title), value: filters[key] || '',
+        onChange: (e) => setFilters({ ...filters, [key]: e.target.value }),
+      }, h('option', { value: '' }, t(title)),
+      ...[...new Set(options)].map((value) => h('option', { key: value, value }, label(value))))
+      const toolbar = h('div', null,
+        h('div', { className: 'sv-bar sv-toolbar' },
+          h('label', { className: 'sv-bar sv-grow sv-search' }, icon('search'),
+            h('input', { type: 'search', value: query, placeholder: t('quickSearch'), title: t('search'),
+              'aria-label': t('search'), onChange: (e) => setQuery(e.target.value) })),
+          h('button', { className: 'sv-btn' + (filterCount ? ' sv-filtered' : ''), title: t('filters'),
+            'aria-label': t('filters'), 'aria-expanded': showFilters, onClick: () => setShowFilters(!showFilters) },
+          icon('filter'), h('span', { className: 'sv-label' }, t('filters')), filterCount || null),
+          h('button', { className: 'sv-btn', disabled: batchBusy, 'aria-pressed': !!selected,
+            title: t(selected ? 'done' : 'multi'), 'aria-label': t(selected ? 'done' : 'multi'),
+            onClick: () => setSelected(selected ? null : []) },
+          icon(selected ? 'close' : 'select'), h('span', { className: 'sv-label' }, t(selected ? 'done' : 'multi')))),
+        showFilters && h('div', { className: 'sv-filters' },
+          filterSelect('status', 'allStatuses', Object.keys(HEALTH_DOT), t),
+          filterSelect('auth', 'allAuth', state.hosts.map((host) => host.authType),
+            (value) => externalAuth[value] || (value === 'key' ? t('authKey') : value === 'agent' ? 'SSH Agent' : t('authPassword'))),
+          filterSelect('tag', 'allTags', state.hosts.flatMap((host) => host.tags)),
+          h('button', { style: S.button, onClick: () => setFilters({}) }, t('reset'))),
+        selected && h('div', { style: { ...S.row, ...S.label, marginTop: 10 } },
+          h('label', { style: S.row },
+            h('input', { type: 'checkbox', disabled: batchBusy || !eligible.length,
+              checked: !!eligible.length && targets.length === eligible.length,
+              onChange: (e) => setSelected(e.target.checked ? eligible : []) }), t('selectAll')),
+          h('span', { className: 'sv-grow' }, t('selected', { count: targets.length })),
+          h('button', { style: S.button, disabled: checking || batchBusy || !targets.length, onClick: testSelected },
+            batchBusy ? t('testing') : t('testSelected'))))
 
       // 「添加」的表单出现在顶部；「编辑」的表单在**对应卡片下方**就地展开——
       // 表单原先渲染在列表之前，点编辑时会把视线和滚动位置一起拉到页面顶端。
@@ -1669,146 +2047,75 @@ window.__ModuleLoader__.load({
         onCancel: () => setSiteForm(null),
       }
 
-      // 站点卡片的徽章：协议本身、以及两个「必须让人看见」的风险（明文 / 不校验证书）。
-      const siteBadges = (site) => {
-        const badges = [site.protocol === 'ftps'
-          ? `ftps:${site.ftpsMode || 'explicit'}`
-          : site.protocol]
-        if (site.protocol === 'ftp') badges.push(t('siteCleartextBadge'))
-        if (site.insecure) badges.push(t('siteInsecureBadge'))
-        if (site.authType === 'key') badges.push(t('keyBadge'))
-        else if (site.authType === 'agent') badges.push(t('agentBadge'))
-        else if (site.hasPassword) badges.push(t('passwordBadge'))
-        else badges.push(t('noPasswordBadge'))
-        return badges
-      }
-
-      /** FTP 站点分区。放在主机列表之后：主机是主要用途，站点是附加能力。 */
-      const sitesSection = h('div', { key: 'sites-section', style: S.section },
+      const sitesSection = h('div', { key: 'sites-section', hidden: manage !== 'sitesTitle' },
         h('div', { style: S.sectionHead },
           h('div', { style: { minWidth: 0 } },
             h('h4', { style: S.sectionTitle }, t('sitesTitle')),
             h('p', { style: S.sectionIntro }, t('sitesIntro'))),
-          h('button', {
-            'data-variant': 'primary',
-            style: { ...S.button, ...S.primary },
-            onClick: () => setSiteForm({ mode: 'new', record: null }),
-          }, t('addSite'))),
-        siteForm !== null && siteForm.mode === 'new'
-          ? h(SiteForm, { key: 'new-site-form', record: null, ...siteFormHandlers })
-          : null,
-        state.status === 'loading'
-          ? null
-          : state.sites.length === 0 && siteForm === null
-            ? h('div', { style: { color: C.textDim } }, t('sitesEmpty'))
-            : state.sites.map((site) => {
-              const test = siteTests[site.alias]
-              return h('div', { key: site.alias, style: S.hostBlock },
-                h('div', { style: S.card },
-                  h('div', { style: S.cardHead },
-                    // 站点没有自动体检，圆点只反映**本次会话里手动测过**的结论；
-                    // 未测过时用中性灰，而不是假装它可用。
-                    h('span', {
-                      style: { ...S.dot, ...HEALTH_DOT[test === undefined ? 'idle' : test.status] },
-                      title: test === undefined ? t('healthIdle')
-                        : (test.status === 'ok' ? t('siteTestOk') : t('siteTestFail')),
-                    }),
-                    h('span', { style: S.alias }, site.alias),
-                    ...siteBadges(site).map((badge, index) => h('span', { key: index, style: S.badge }, badge)),
-                    site.updatedAt
-                      ? h('span', { style: { ...S.badge, borderColor: 'transparent' } },
-                        `${t('siteUpdatedAt')} ${String(site.updatedAt).slice(0, 19).replace('T', ' ')}`)
-                      : null),
-                  h('div', { style: S.kv },
-                    h('span', null, `${site.host}:${site.port || '—'}`),
-                    h('span', null, site.username),
-                    ...(site.rootPath ? [h('span', null, t('siteRootBadge')), h('span', null, site.rootPath)] : []),
-                    ...(site.description ? [h('span', null, t('description')), h('span', null, site.description)] : []),
-                    ...(site.tags.length > 0 ? [h('span', null, t('tags')), h('span', null, site.tags.join(', '))] : [])),
-                  h('div', { style: S.row },
-                    h('button', { style: S.button, disabled: test && test.status === 'running', onClick: () => runSiteTest(site.alias) },
-                      test && test.status === 'running' ? t('testing') : t('test')),
-                    h('button', {
-                      style: S.button,
-                      onClick: () => setSiteForm(isSiteEditing(site) ? null : { mode: 'edit', record: site }),
-                    }, isSiteEditing(site) ? t('cancel') : t('edit')),
-                    h('button', { style: { ...S.button, ...S.danger }, onClick: () => removeSite(site.alias) }, t('remove'))),
-                  test && test.status !== 'running'
-                    ? h('div', null,
-                      h('div', { style: test.status === 'ok' ? S.okText : S.badText },
-                        test.status === 'ok' ? t('siteTestOk') : t('siteTestFail')),
-                      test.detail ? h('pre', { style: S.pre }, test.detail) : null,
-                      test.notes && test.notes.length > 0 ? h('pre', { style: S.pre }, test.notes.join('\n')) : null)
-                    : null),
-                isSiteEditing(site) ? h(SiteForm, { record: site, ...siteFormHandlers }) : null)
-            }))
+          h('button', { style: S.button, onClick: () => setSiteForm({ mode: 'new', record: null }) },
+            icon('plus'), t('addSite'))),
+        siteForm?.mode === 'new' ? h(SiteForm, { key: 'new-site-form', record: null, ...siteFormHandlers }) : null,
+        state.status === 'ready' && !state.sites.length && !siteForm
+          ? h('div', { style: S.label }, t('sitesEmpty')) : null,
+        state.sites.length ? h('div', { className: 'sv-list' }, state.sites.map((site) =>
+          h(ConnectionRow, {
+            key: site.alias, site, test: siteTests[site.alias], editing: isSiteEditing(site),
+            onTest: () => runSiteTest(site.alias),
+            onEdit: () => setSiteForm(isSiteEditing(site) ? null : { mode: 'edit', record: site }),
+            onRemove: () => removeSite(site.alias),
+          }, isSiteEditing(site) ? h(SiteForm, { record: site, ...siteFormHandlers }) : null))) : null)
+
+      const management = h('div', { className: 'sv-panels', hidden: !manage },
+        h('div', { style: S.row },
+          ...['systemInfo', 'sitesTitle', 'vaultTools'].map((tab) => h('button', {
+            className: 'sv-btn sv-tab', key: tab, 'aria-pressed': manage === tab, onClick: () => setManage(tab),
+          }, t(tab)))),
+        systemInfo,
+        sitesSection,
+        h('div', { hidden: manage !== 'vaultTools' },
+          h('div', { style: { display: 'grid', gap: '8px' } },
+            ready && !state.error ? h(VaultControls, { key: 'backup', state, reload: load }) : null,
+            ready && !state.error ? h(AuditPanel, { key: 'audit-panel' }) : null,
+            h(DiagnosticsCard, { key: 'diagnostics-card' }))))
+
+      const openTerminal = async (alias, interactiveAuth) => {
+        if (!window.confirm(t('terminalPrompt') + '\n' + alias)) return
+        const response = await call('terminal', { alias, confirm: true, interactiveAuth }, t)
+        if (!response.ok) setState((current) => ({ ...current, error: response.error }))
+      }
+
+      const hostList = filtered.length ? h('div', { className: 'sv-list' }, filtered.map((host) =>
+        h(ConnectionRow, {
+          key: host.alias, host, health: health[host.alias], test: tests[host.alias], editing: isEditing(host),
+          choice: selected ? {
+            checked: targets.includes(host.alias), disabled: batchBusy || !!host.manualProbe,
+            onChange: () => setSelected(targets.includes(host.alias)
+              ? targets.filter((alias) => alias !== host.alias) : [...targets, host.alias]),
+          } : null,
+          onTest: () => runTest(host.alias),
+          onEdit: () => setForm(isEditing(host) ? null : { mode: 'edit', record: host }),
+          onRemove: () => removeHost(host.alias),
+          actions: [
+            h('button', { key: 'identity', className: 'sv-btn', 'aria-pressed': identity === host.alias,
+              onClick: () => setIdentity(identity === host.alias ? null : host.alias) }, icon('key'), t('identity')),
+            ...(state.terminal ? [false, true].map((interactiveAuth) =>
+              h('button', { key: String(interactiveAuth), className: 'sv-btn', onClick: () => openTerminal(host.alias, interactiveAuth) },
+                icon('ssh'), t(interactiveAuth ? 'interactiveAuth' : 'openTerminal'))) : []),
+          ],
+          panel: identity === host.alias ? h(IdentityPanel, { key: host.alias, alias: host.alias, reload: load }) : null,
+        }, isEditing(host) ? h(HostForm, { record: host, ...formHandlers }) : null))) : null
 
       return h('div', { className: SCOPE, style: S.page },
         h('style', { key: 'scope-style' }, CSS),
         header,
-        state.hosts.length ? h('input', { type: 'search', style: S.input, value: query, placeholder: t('search'),
-          'aria-label': t('search'), onChange: (e) => setQuery(e.target.value) }) : null,
-        state.hosts.length && !filtered.length ? h('span', { style: S.hint }, t('noMatches')) : null,
-        state.error.length > 0 ? h('div', { style: S.error }, state.error) : null,
-        form !== null && form.mode === 'new'
-          ? h(HostForm, { key: 'new-form', record: null, ...formHandlers })
-          : null,
-        state.status === 'loading'
-          ? h('div', { style: { color: C.textDim } }, t('loading'))
-          : state.hosts.length === 0 && form === null
-            ? h('div', { style: { color: C.textDim } }, t('empty'))
-            : filtered.map((host) => {
-              const test = tests[host.alias]
-              return h('div', { key: host.alias, style: S.hostBlock },
-                h('div', { style: S.card },
-                  h('div', { style: S.cardHead },
-                    h('span', {
-                      style: {
-                        ...S.dot,
-                        ...HEALTH_DOT[health[host.alias] === undefined ? 'idle' : health[host.alias].status],
-                      },
-                      title: healthTitle(health[host.alias], t),
-                    }),
-                    h('span', { style: S.alias }, host.alias),
-                    host.pendingCleanup ? h('strong', { style: S.badText }, t('cleanupBadge')) : null,
-                    ...authBadges(host, t).map((badge, index) => h('span', { key: index, style: S.badge }, badge)),
-                    host.updatedAt ? h('span', { style: { ...S.badge, borderColor: 'transparent' } }, `${t('updatedAt')} ${String(host.updatedAt).slice(0, 19).replace('T', ' ')}`) : null),
-                  h('div', { style: S.kv },
-                    h('span', null, `${host.host}:${host.port}`),
-                    h('span', null, host.username),
-                    h('span', null, t('shellLabel')),
-                    h('span', null, host.shell),
-                    ...(host.jump ? [h('span', null, t('jump')), h('span', null, host.jump)] : []),
-                    ...(host.description ? [h('span', null, t('description')), h('span', null, host.description)] : []),
-                    ...(host.tags.length > 0 ? [h('span', null, t('tags')), h('span', null, host.tags.join(', '))] : [])),
-                  h('div', { style: S.row },
-                    h('button', { style: S.button, disabled: test && test.status === 'running', onClick: () => runTest(host.alias) },
-                      test && test.status === 'running' ? t('testing') : t('test')),
-                    h('button', {
-                      style: S.button,
-                      onClick: () => setForm(isEditing(host) ? null : { mode: 'edit', record: host }),
-                    }, isEditing(host) ? t('cancel') : t('edit')),
-                    state.terminal ? [false, true].map((interactiveAuth) => h('button', { key: String(interactiveAuth), style: S.button, onClick: async () => {
-                      if (!window.confirm(t('terminalPrompt') + '\n' + host.alias)) return
-                      const response = await call('terminal', { alias: host.alias, confirm: true, interactiveAuth }, t)
-                      if (!response.ok) setState((current) => ({ ...current, error: response.error }))
-                    } }, t(interactiveAuth ? 'interactiveAuth' : 'openTerminal'))) : null,
-                    h('button', { style: S.button, onClick: () => setIdentity(identity === host.alias ? null : host.alias) }, t('identity')),
-                    h('button', { style: { ...S.button, ...S.danger }, onClick: () => removeHost(host.alias) }, t('remove'))),
-                  test && test.status !== 'running'
-                    ? h('div', null,
-                      h('div', { style: test.status === 'ok' ? S.okText : S.badText }, test.status === 'ok' ? t('testOk') : t('testFail')),
-                      test.detail ? h('pre', { style: S.pre }, test.detail) : null,
-                      test.notes && test.notes.length > 0 ? h('pre', { style: S.pre }, test.notes.join('\n')) : null)
-                    : null),
-                identity === host.alias ? h(IdentityPanel, { key: host.alias, alias: host.alias, reload: load }) : null,
-                isEditing(host) ? h(HostForm, { record: host, ...formHandlers }) : null)
-            }),
-        // 日志开关放在列表之后：它是排查手段，日常管理主机时不该抢占视线。
-        sitesSection,
-        state.status === 'ready' && !state.error ? h(VaultControls, { key: state.locked ? 'unlock' : 'backup', state, reload: load }) : null,
-        state.status === 'ready' && !state.error && !state.locked ? h(AuditPanel, { key: 'audit-panel' }) : null,
-        h(DiagnosticsCard, { key: 'diagnostics-card' }))
+        management,
+        form?.mode === 'new' ? h(HostForm, { key: 'new-form', record: null, ...formHandlers }) : null,
+        toolbar,
+        state.hosts.length && !filtered.length ? h('span', { style: S.label }, t('noMatches')) : null,
+        state.error.length > 0 ? h('div', { role: 'alert', style: S.error }, state.error) : null,
+        state.status === 'loading' ? h('div', { style: S.label }, t('loading'))
+          : !state.hosts.length && !form && !state.error ? h('div', { style: S.label }, t('empty')) : hostList,
+        footer)
     }
 
     // —— SSH 工具的对话内终端视图 ——
@@ -2163,11 +2470,15 @@ window.__ModuleLoader__.load({
         const label = () => (locale === undefined ? fallbackT('sectionTitle') : locale.bind(NS)('sectionTitle'))
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
-          id: 'ssh-vault',
+          id: NS,
           order: 20,
           label,
           ...loc,
         }, withLocale(SshVaultSettings)))
+        ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+          name: 'settings.section.icon',
+          id: NS,
+        }, SshSettingsIcon))
         // SSH 工具的对话内终端：按工具名分发，只占我们自己的三个名字。
         ctx.slots.inject('tool.call.toolview', function* () {
           for (const key of ['ssh_run', 'ssh_probe', 'ssh_transfer', 'ssh_tunnel', 'ftp']) {

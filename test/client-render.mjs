@@ -203,15 +203,15 @@ if (tree !== undefined) {
   check('渲染出添加按钮', findButton(tree, '添加站点') !== undefined)
   check('加载中显示「加载中…」', texts.includes('加载中…'), joined.slice(0, 200))
 
-  // 分区与主机区是两个独立的块：它们的外层 style 都该带 section 分隔线的 key。
-  const sections = findAll(tree, (node) => node.props?.style?.borderTop !== undefined)
-  check('渲染出分区分隔', sections.length >= 1, String(sections.length))
+  check('FTP 独立在管理面板中', findAll(tree, (node) => node.props.className === 'sv-panels'
+    && node.props.hidden && !!findButton(node, '添加站点')).length === 1)
 }
 
 // Exercise actual host card and nested form render functions with the same view shape as /list.
 const host = { alias: 'db', host: 'db.***', username: 'a**', authType: 'agent', tags: ['lab'], port: 22,
   shell: 'bash', jump: 'gateway', hostKeyPolicy: 'strict', compression: true }
-const ready = { status: 'ready', hosts: [host], sites: [], error: '', keyMode: 'passphrase', terminal: true, vmControl: null }
+const ready = { status: 'ready', hosts: [host], sites: [], error: '', keyMode: 'passphrase', terminal: true,
+  version: '2.9.0', vaultDir: 'D:/demo/ssh-vault', vmControl: { state: 'ready', version: '1.4.0' } }
 stateQueue = [ready, { mode: 'edit', record: host }, 'lab', 'db']
 const loaded = Settings({})
 const nested = (tree, name) => {
@@ -219,14 +219,39 @@ const nested = (tree, name) => {
   if (!node) throw new Error(`Missing component ${name}`)
   return node.type(node.props)
 }
-check('主机卡片显示跳板和搜索', textsOf(loaded).includes('gateway') && findAll(loaded, (item) => item.props.type === 'search').length === 1)
-check('启用本地终端时显示按钮', !!findButton(loaded, '打开交互终端'))
-check('启用本地终端时允许在控制台输入验证码', !!findButton(loaded, '手动验证（OTP）'))
+const projectLinks = (tree) => findAll(tree, (node) => node.type === 'a')
+const links = projectLinks(loaded)
+check('项目按钮分别指向 GitHub 仓库与 npm 包', links.length === 2
+  && links.some((a) => textsOf(a).join('') === 'GitHub' && a.props.href === 'https://github.com/scientificmaniac/dsh-ssh-vault')
+  && links.some((a) => textsOf(a).join('') === 'npm' && a.props.href === 'https://www.npmjs.com/package/dsh-ssh-vault'))
+check('外链独立打开且不携带来源', links.every((a) => a.props.target === '_blank' && a.props.rel === 'noopener noreferrer'))
+check('页脚集中展示项目链接', projectLinks(findAll(loaded, (node) => node.props.className?.includes('sv-footer'))[0]).length === 2)
+const info = findAll(loaded, (node) => node.props.className === 'sv-info')[0]
+check('系统信息默认收起，含版本、保护方式和联动状态', info?.props.hidden && textsOf(info).includes('主口令')
+  && textsOf(info).some((text) => text.includes('导入可用')) && textsOf(info).includes('dsh-ssh-vault v2.9.0'))
+check('主列表仅展示连接统计与常用操作', ['共 1 台', '0 台可连接'].every((text) => textsOf(loaded).includes(text))
+  && ['筛选', '多选', '添加连接'].every((label) => !!findButton(loaded, label)))
+check('系统信息保留目录与重新检查操作', textsOf(info).includes(ready.vaultDir) && !!findButton(info, '用资源管理器打开') && !!findButton(info, '重新检查'))
+const collapsed = nested(loaded, 'ConnectionRow')
+check('主机保留测试，默认隐藏操作和详情', !!findButton(collapsed, '测试') && !textsOf(collapsed).includes('gateway')
+  && !findButton(nested(collapsed, 'ConnectionMenu'), '删除'))
+stateQueue = [true]
+const menu = nested(collapsed, 'ConnectionMenu')
+check('更多菜单提供编辑、删除和密钥管理', !!findButton(menu, '取消') && !!findButton(menu, '删除') && !!findButton(menu, '指纹与密钥'))
+const logo = findAll(collapsed, (node) => node.type?.name === 'ConnectionIcon')[0]
+const ubuntu = logo.type({ host: { ...host, alias: 'windows' }, health: { status: 'ok', detail: 'os: PRETTY_NAME="Ubuntu 24.04 LTS"' } })
+check('系统图标优先识别已有体检结果', findAll(ubuntu, (node) => node.type === 'circle' && node.props.fill === '#e85420').length === 1)
+check('未知系统使用侧栏终端图标', findAll(nested(collapsed, 'ConnectionIcon'), (node) => node.type?.name === 'SshSettingsIcon').length === 1)
+stateQueue = [true]
+const row = nested(loaded, 'ConnectionRow')
+check('主机卡片显示跳板和搜索', textsOf(row).includes('gateway') && findAll(loaded, (item) => item.props.type === 'search').length === 1)
+check('启用本地终端时显示按钮', !!findButton(menu, '打开交互终端'))
+check('启用本地终端时允许在控制台输入验证码', !!findButton(menu, '手动验证（OTP）'))
 const edit = nested(loaded, 'HostForm')
 check('SSH Agent 单选框可回显', findAll(edit, (item) => item.props.type === 'radio' && item.props.checked).length === 1 && textsOf(edit).includes('SSH Agent'))
 check('agent 表单不包含密码输入框', findAll(edit, (item) => item.props.type === 'password').length === 0)
 check('严格检查和压缩正确回显', findAll(edit, (item) => item.props.type === 'checkbox' && item.props.checked).length === 2)
-const panel = nested(loaded, 'IdentityPanel')
+const panel = nested(row, 'IdentityPanel')
 check('指纹与密钥面板', !!findButton(panel, '读取远端指纹') && !!findButton(panel, '生成密钥对'))
 const controls = nested(loaded, 'VaultControls')
 check('设置页提供 SSH 配置导出', !!findButton(controls, '导出 SSH 配置'))
@@ -234,11 +259,24 @@ check('设置页提供审计开关', textsOf(nested(loaded, 'AuditPanel')).inclu
 check('加密备份与锁定控件', !!findButton(controls, '下载加密备份') && !!findButton(controls, '锁定保险库'))
 check('默认不勾选私钥导出', findAll(controls, (item) => item.props.type === 'checkbox' && item.props.checked === false).length === 1)
 check('修改主口令要求现有口令和两次输入', !!findButton(controls, '修改主口令') && findAll(controls, (item) => item.props.type === 'password').length === 4)
+const rows = (tree) => findAll(tree, (item) => item.type?.name === 'ConnectionRow')
 stateQueue = [ready, null, 'unmatched']
-check('不匹配的主机被过滤', !textsOf(Settings({})).includes('db'))
+check('不匹配的主机被过滤', rows(Settings({})).length === 0)
+stateQueue = [{ ...ready, hosts: [], sites: [{ ...host, protocol: 'ftp', insecure: true }], vmControl: null }]
+const sites = Settings({})
+const siteRow = nested(sites, 'ConnectionRow')
+check('旧宿主未提供联动状态时隐藏重新检查', !findButton(sites, '重新检查'))
+check('FTP 折叠状态保留明文和证书警告', [translate('siteCleartextBadge'), translate('siteInsecureBadge')]
+  .every((text) => textsOf(siteRow).includes(text)))
+localeState.lang = 'en'
+stateQueue = [{ ...ready, keyMode: 'dpapi', vmControl: { state: 'incompatible' } }]
+const english = Settings({})
+check('英文系统信息显示 DPAPI 和不兼容警告', ['System information', 'DPAPI', translate('vmCompatIncompatible')].every((s) => textsOf(english).includes(s)))
+localeState.lang = 'zh'
 stateQueue = [{ ...ready, locked: true }]
 const locked = Settings({})
-check('锁定后隐藏主机并提供解锁', !textsOf(locked).includes('db') && !!findButton(nested(locked, 'VaultControls'), '解锁'))
+check('锁定后隐藏主机和目录，保留项目链接和解锁', !rows(locked).length && !textsOf(locked).includes(ready.vaultDir)
+  && projectLinks(locked).length === 2 && !!findButton(nested(locked, 'VaultControls'), '解锁'))
 const terminal = registrations.find((item) => item.options.key === 'ssh_run').component({}).props.children.type
 stateQueue = [{ id: 'call-123', text: 'preview only' }]
 const liveRow = terminal({ callId: 'call-123', block: { name: 'ssh_run', argsRaw: '{"host":"db"}' } })
@@ -261,7 +299,8 @@ check('SiteForm 覆盖了协议与端口', uniqueKeys.includes('siteProtocol') &
 check('SiteForm 覆盖了证书选项', uniqueKeys.includes('siteInsecure') && uniqueKeys.includes('siteCaCert'))
 
 // 站点分区同理：它引用的键也必须都有。
-const sectionSource = SOURCE.slice(SOURCE.indexOf('const sitesSection'), SOURCE.indexOf('return h(\'div\', { className: SCOPE'))
+const sectionSource = SOURCE.slice(SOURCE.indexOf('const sitesSection'), SOURCE.indexOf('const openTerminal ='))
+check('找到站点分区源码', sectionSource.length > 0)
 const sectionKeys = [...new Set([...sectionSource.matchAll(/\bt\('([A-Za-z][\w]*)'\)/g)].map((match) => match[1]))]
 const sectionMissing = sectionKeys.filter((key) => typeof localeState.namespace?.zh?.[key] !== 'string')
 check('站点分区引用的文案键都在字典里', sectionMissing.length === 0, `缺: ${sectionMissing.join(', ')}`)

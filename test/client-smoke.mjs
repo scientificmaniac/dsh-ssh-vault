@@ -223,6 +223,11 @@ check('注册 settings.section', settingsEntry !== undefined)
 check('settings.section id', settingsEntry?.options.id === 'ssh-vault', settingsEntry?.options.id)
 check('settings.section 带 locale', settingsEntry?.options.locale === 'ssh-vault', settingsEntry?.options.locale)
 check('settings.section label 是函数', typeof settingsEntry?.options.label === 'function')
+const icons = env.registrations.filter(({ options }) => options.name === 'settings.section.icon')
+check('侧栏图标只绑定 SSH 连接', icons.length === 1 && icons[0].options.id === settingsEntry?.options.id)
+const navIcon = icons[0]?.component({ size: 18, active: true })
+check('侧栏图标随宿主尺寸和主题变化', navIcon?.type === 'svg' && navIcon.props.width === 18
+  && navIcon.props.height === 18 && navIcon.props.stroke === 'currentColor' && navIcon.props['aria-hidden'] === true)
 const zhLabel = settingsEntry?.options.label?.()
 check('zh 下导航项是「SSH 连接」', zhLabel === 'SSH 连接', zhLabel)
 localeState.lang = 'en'
@@ -376,8 +381,8 @@ for (const literal of ['执行中…', '（无输出）', '有失败']) {
     indexes.length === 1 && indexes[0] > dictStart && indexes[0] < dictEnd,
     `非注释行出现 ${indexes.length} 次`)
 }
-check("kv 里的 'shell' 已换成 t('shellLabel')",
-  SOURCE.includes("h('span', null, 'shell')") === false && SOURCE.includes("t('shellLabel')"))
+check("详情里的 shell 复用翻译字段",
+  SOURCE.includes("h('span', null, 'shell')") === false && SOURCE.includes("field('shellLabel', host?.shell)"))
 
 // —— 汇总 ——
 if (failures.length > 0) {

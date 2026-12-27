@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.8.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-1201%20checks-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.9.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/test-1%2C246%20checks-brightgreen.svg)](test)
 
 </div>
 
@@ -134,11 +134,11 @@ Conventions for `ssh_run`:
 
 Choose `method: "rsync"` in `ssh_transfer`. Install rsync locally (Cygwin or MSYS2) and on the POSIX SSH server. Omit `rsyncExecutable` to use `rsync` from PATH, or set it to a trusted absolute `rsync.exe` path. Set `rsyncPathStyle` to `cygwin` (default) or `msys`.
 
-The 2.8.0 real-target checks paired MSYS2 rsync 3.5.2 on the local Windows 10 host with stock rsync 3.1.2 on CentOS 7.9. Bidirectional preview, confirmed sync, encrypted text-ancestor storage, automatic merging, background jobs and multi-host batches all succeeded on that pair. The earlier 2.7.0 one-way checks used rsync 3.5.2 on both sides, when stock CentOS 3.1.2 rejected `--mkpath`. This round did not separately retest the three compatibility switches below. Native Windows targets remain unsupported.
+The 2.9.0 real-target retest drove CentOS 7.9 with stock rsync 3.1.2 and a Windows 10 target from a local Windows 10 host using MSYS2 rsync 3.5.2. Its 40 dedicated checks covered automatic fallback after stock rsync rejected `--mkpath`, all three explicit compatibility settings, mirror preview and confirmation, real background success/exit/cancellation, and automatic merging or ambiguity refusal with repeated anchors. The earlier 2.8.0 comprehensive suite (75 checks), Windows baseline (71 checks) and two-host matrix (20 checks) also passed again. Native Windows targets still do not support rsync synchronization.
 
 | Plugin configuration | Parent directory creation |
 | --- | --- |
-| Omit `rsyncMkpath` | Try `--mkpath` first. Retry once in compatibility mode only for an explicit unsupported-option error. Interactive authentication and confirmed mirrors never switch automatically. |
+| Omit `rsyncMkpath` | Try `--mkpath` first. Retry once in compatibility mode only for an explicit unsupported-option error without mixed failure signals such as non-empty stdout, truncated output, timeout or abort. Mirror preview may fall back automatically; the confirmed pass follows the mode reviewed in that preview. Interactive authentication does not switch automatically. |
 | `rsyncMkpath: false` | Use compatibility mode directly. Uploads run `mkdir -p` in the remote POSIX shell. Downloads create local parents. Previews create nothing. If an older version cannot preview missing parents, prepare them first. |
 | `rsyncMkpath: true` | Require `--mkpath` and fail if unsupported. |
 
@@ -187,17 +187,17 @@ This example previews two independent pairs in the background using existing `wo
 {"hosts":["lab-a","lab-b"],"method":"rsync","direction":"bidirectional","recursive":true,"local":"./work/{host}","remote":"/srv/work","exclude":[".git/","node_modules/",".env"],"conflict":"merge_text","concurrency":2,"dry_run":true,"run_in_background":true}
 ```
 
-1. Read progress and plans with `job_output`. Cancel with `job_kill`. Single-host preview and apply can also run in the background. Jobs depend on the current host process. Preview again after a restart.
+1. Read progress and plans with `job_output`. Cancel with `job_kill`. A queued job on the same host never starts after cancellation; a running job aborts and releases the queue so later jobs can proceed. Cancellation is not a rollback of bytes already written. Single-host preview and apply can also run in the background. Jobs depend on the current host process. Preview again after a restart.
 2. Resolve conflicts per host and path, e.g. `"resolutions":[{"host":"lab-a","path":"config.ini","keep":"remote"}]`. Preview again. A single batch code is issued only after all hosts succeed without unresolved conflicts.
 3. After approval set `dry_run` to `false` and provide `confirm_sync`. The plugin rechecks all hosts before writing, then verifies each pair again before applying. Changes to membership, plan options or content require another preview. Failure or cancellation during execution does not undo completed pairs.
 
 #### Three-way text merge
 
-Choose `conflict: "merge_text"` from the first sync to save eligible common text in the encrypted local vault. The plugin compares each side's edits against that version. Non-overlapping line changes appear as `merge` in the preview and reach both sides after approval. Review the resulting application logic separately.
+Choose `conflict: "merge_text"` from the first sync to save eligible common text in the encrypted local vault. The plugin compares each side's edits against that version. Non-overlapping line changes with an unambiguous alignment appear as `merge` in the preview and reach both sides after approval. Review the resulting application logic separately.
 
 Missing ancestors, overlapping changes, deletions, binary files and files beyond the limits remain manual conflicts. No conflict markers are written. Explicit file choices take precedence. Existing digest-only history cannot reconstruct earlier text. Complete a sync with text merge enabled to establish a common version.
 
-Ambiguous edits involving repeated lines require manual choices. Limits are 64 KiB and 2,000 lines per UTF-8 file, 1 MiB of text per pair, 64 merge attempts per pass and 16 MiB of total sync history. The last 8 MiB is reserved for digest records. Exclude files whose contents should not be retained. Syncs without `merge_text` store only digests.
+Ambiguous edits involving repeated lines require manual choices. Multiple equally optimal alignments are never merged automatically; only edits with a unique alignment are eligible. Limits are 64 KiB and 2,000 lines per UTF-8 file, 1 MiB of text per pair, 64 merge attempts per pass and 16 MiB of total sync history. The last 8 MiB is reserved for digest records. Exclude files whose contents should not be retained. Syncs without `merge_text` store only digests.
 
 **Recovery and limits**
 
@@ -282,14 +282,14 @@ Housekeeping in `ftp_sites`: for `ftps` with a self-signed certificate, point `c
 
 ### Settings UI
 
-Settings → SSH Connections provides:
+Settings → SSH Connections has its own terminal navigation icon and keeps direct GitHub and npm project links in its footer. The page provides:
 
-- A host list with a health dot per card; hover for detail
-- Add / edit / delete connections (the alias is editable, credentials move with it)
-- A "Test connection" button per card, whose result also drives the dot
-- "Open in file manager" for the vault directory
-- Password and private-key authentication; a key can be uploaded whole and is written into the vault with its permissions tightened / SSH Agent
-- An **FTP sites section** below the host list, kept separate from it: the site list, add / edit / delete, and "Test connection"
+- **Host overview and lookup**: the header shows the total host count and how many are currently reachable. Refresh manually, search by text, or filter by status, authentication method or tag. Multi-select enables batch testing for hosts in the current list that are eligible for automatic health checks; hosts reserved for manual verification (OTP) are not selected.
+- **Connection cards**: hosts and sites share the card layout. Hosts show Windows, CentOS, Ubuntu, Debian, Rocky or Kali icons from existing health details or OS hints in the alias, tags or description, with a generic terminal icon for unknown systems. The status dot reflects reachability and shows detail on hover; pressing "Test connection" also updates it.
+- **Common actions and the more menu**: Add creates a host, and editing can rename the alias with its credentials moving along. Tests and common actions stay visible; fingerprints and keys, the interactive terminal, manual verification (OTP) and deletion live in the keyboard-dismissable more menu. Deletion still requires confirmation.
+- **Management panels**: the settings button opens or collapses a panel switcher for System information, FTP sites and vault management. System information shows the plugin version, vault protection mode and directory, with an action to open the directory; when VM integration is present it shows compatibility status and a re-check control. Vault management collects backup and restore, the operation audit and connection diagnostics.
+- **Authentication and keys**: password, private key and SSH Agent are supported. Keys can be generated or uploaded whole and are written into the vault with permissions tightened, with public-key deployment, rotation and revocation available on supported POSIX hosts. FTP / FTPS / SFTP sites are added, edited, tested and removed in the separate FTP sites panel; saving still warns about cleartext FTP or disabled certificate verification.
+- **Locked and narrow layouts**: locking keeps the unlock controls and project links but hides hosts, sites and the vault directory. Toolbars, cards and forms reflow in a narrow sidebar.
 
 The site form shows fields per protocol rather than dumping all of them together:
 
@@ -428,6 +428,7 @@ Foreground cards poll the latest 16,384 characters. The model receives the compl
 | Slot | Key | Effect |
 | --- | --- | --- |
 | `settings.section` | `id: ssh-vault`, `order: 20`, `label` | The "SSH Connections" page in the settings panel |
+| `settings.section.icon` | `id: ssh-vault` | Inline-SVG navigation icon for that settings page |
 | `tool.call.toolview` | `ssh_run`, `ssh_probe`, `ssh_transfer` / `ssh_tunnel` / `ftp` | Renders those tool calls as terminal cards |
 | `conversation.chat.commandview` | `hosts` | Renders `/hosts` output as two terminal cards |
 
@@ -636,7 +637,7 @@ The default `accept-new` trusts first contact. Set `hostKeyPolicy: "strict"` bef
 
 ### Interface
 
-- The **navigation icon next to "SSH Connections" is drawn by the host from the section id**. The `settings.section` registration accepts only `id` / `order` / `label`, so a plugin cannot supply its own icon
+- The **navigation icon next to "SSH Connections" is registered by this plugin through `settings.section.icon` and drawn as inline SVG**. The host still decides how that slot is presented; the interface requests no external images
 - Command arguments have **no candidate-list mechanism** (`CommandInputDescriptor` carries only `hint` and `attachments`), so `/hosts` cannot offer alias completion
 - A command with an `input` hint is **claimed, not executed**, when picked from the `/` menu: this is DSH behaviour and the plugin cannot bypass it. The hint (localized) explains that a second Enter runs the command bare
 - **DSH does not treat a transcript made only of command rows as an active view.** `/hosts` compensates with the composer-dock mirror described above; the built-in rule still applies to other plugins' commands
