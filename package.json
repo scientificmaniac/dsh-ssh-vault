@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-vault",
-  "version": "2.9.0",
+  "version": "2.10.0",
   "type": "module",
   "description": "Encrypted SSH and FTP site vault with model-facing SSH / FTP / FTPS / SFTP tools for the DeepSeek Harness — Windows only",
   "os": [

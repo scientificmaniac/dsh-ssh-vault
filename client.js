@@ -61,11 +61,51 @@ window.__ModuleLoader__.load({
         search: '按别名、备注或标签搜索主机',
         noMatches: '没有匹配的主机',
         jump: '跳板主机别名',
-        direct: '留空直连',
         compression: '启用压缩',
-        externalHint: '需预先信任主机指纹。OTP 仅支持直连，需配置本地应答程序或在交互终端输入。FIDO2 需已加载的安全密钥，Kerberos 需有效票据。',
+        editHost: '编辑连接',
+        connection: '连接信息',
+        login: '登录认证',
+        advanced: '高级连接设置',
+        notesTags: '备注与标签',
+        connectDirect: '直连',
+        retry: '重试',
+        saving: '保存中…',
+        discard: '有尚未保存的修改，确定放弃吗？',
+        loadFailed: '无法读取连接信息',
+        required: '请填写此项',
+        invalidAlias: '别名只能包含英文字母、数字、点、下划线和短横线',
+        duplicateAlias: '此别名已被使用',
+        invalidPort: '请输入 1 到 65535 之间的整数',
+        jumpLoop: '跳板路径不能重复经过同一台主机',
+        jumpLimit: '最多支持 8 台跳板主机',
+        otpDirect: 'OTP 只支持直连，请先取消跳板主机',
+        agentHint: '使用 SSH Agent 中已加载的密钥。',
+        otpHint: '仅支持直连。请先信任主机指纹，并配置应答程序或在交互终端输入验证码。',
+        fidoHint: '请先信任主机指纹，并将安全密钥加载到 SSH Agent。',
+        kerberosHint: '请先信任主机指纹，并确保 Kerberos 票据有效。',
+        storedPassword: '已保存密码',
+        storedCredential: '使用已关联的外部凭据',
+        replacePassword: '更换密码',
+        keepPassword: '保留原凭据',
+        keySource: '私钥来源',
+        localPath: '本机路径',
+        upload: '上传文件',
+        privateKey: '私钥路径',
+        selectPrivateKey: '请选择私钥文件',
+        keyFormats: '支持 OpenSSH 和 PEM，文件将存入保险库。',
+        keepPassphrase: '留空保留原私钥口令',
+        defaultShell: '多个 Shell 用逗号分隔，默认使用第一个。',
+        tagsHint: '用逗号分隔',
         strict: '只连接已信任指纹的主机',
         identity: '指纹与密钥',
+        identitySave: '请先保存连接和认证信息，再管理这台主机的指纹与密钥。',
+        identityHint: '以下操作立即生效，取消编辑不会撤销。',
+        identitySync: '暂时无法同步密钥状态。请重新读取后再保存。',
+        loginKeys: '登录密钥',
+        keySecret: '私钥口令',
+        keyType: '密钥类型',
+        useKey: '用于登录',
+        trusted: '已信任',
         stored: '已保存的主机指纹',
         scan: '读取远端指纹',
         unknownKey: '暂无已保存的指纹',
@@ -93,7 +133,7 @@ window.__ModuleLoader__.load({
         revoked: '已移除远端公钥，本地文件仍保留。',
         rotated: '新密钥已验证，旧公钥已移除。',
         deployPrompt: '确认将此公钥添加到该账号的 authorized_keys？当前登录方式会保留。',
-        verified: '密钥登录验证成功。可在编辑中选择密钥认证并填写下方私钥路径和口令。',
+        verified: '验证成功。选择“用于登录”后，保存连接即可切换密钥。',
         keyHint: '输入新私钥的保护口令。私钥保存在保险库的 keys 目录，部署仅适用于 POSIX 主机。',
         sectionTitle: 'SSH 连接',
         heading: 'SSH 连接',
@@ -166,13 +206,10 @@ window.__ModuleLoader__.load({
         notAuthorized: '请求被宿主拒绝（未认证）。请刷新页面后重试。',
         chooseFile: '选择文件',
         noFileChosen: '未选择任何文件',
-        usernameKeyHint: '密钥认证同样需要账号——SSH 连接的是 user@host。',
         openVault: '用资源管理器打开',
         openWorking: '正在打开…',
         openDone: '已打开',
         healthIdle: '尚未检测',
-        keyAcceptHint: '支持 OpenSSH（id_rsa / id_ed25519，通常没有扩展名）与 PEM（.pem / .key）。'
-          + '若文件选择器里看不到你的私钥，把类型切到「所有文件」即可。',
         keyIsPublic: '这是公钥，不能用于登录。请选择不带 .pub 后缀的私钥文件。',
         keyIsPpk: '这是 PuTTY 的 .ppk 私钥，OpenSSH 无法直接使用；请先用 puttygen 转换。',
         keyNotPrivate: '这不是 OpenSSH/PEM 私钥（缺少 BEGIN … PRIVATE KEY 头）。',
@@ -217,17 +254,15 @@ window.__ModuleLoader__.load({
         sitesIntro: '通过别名管理 FTP、FTPS 和 SFTP 文件传输。',
         sitesEmpty: '还没有配置任何 FTP 站点。',
         addSite: '添加站点',
-        siteAlias: '别名',
+        editSite: '编辑站点',
         siteHost: '站点地址',
-        sitePort: '端口',
-        sitePortAuto: '留空按协议默认',
         siteProtocol: '协议',
-        siteFtpsMode: 'FTPS 模式',
-        siteFtpsExplicit: '显式（21 端口，AUTH TLS）',
-        siteFtpsImplicit: '隐式（990 端口，直接 TLS）',
+        siteFtpsExplicit: 'FTPS（显式 TLS）',
+        siteFtpsImplicit: 'FTPS（隐式 TLS）',
+        siteFtpWarning: 'FTP 明文传输账号、密码和文件，建议使用 FTPS 或 SFTP。',
+        verifyCert: '校验证书',
         siteRootPath: '远端根目录',
         siteRootPathHint: '相对路径按它解析，例如 /www/site；留空表示服务器根',
-        siteAuthType: '认证方式',
         siteInsecure: '跳过证书校验',
         siteInsecureHint: '仅用于自签证书的实验环境；开启后不再验证服务器身份。',
         siteCaCert: 'CA 证书路径（可选）',
@@ -285,11 +320,51 @@ window.__ModuleLoader__.load({
         search: 'Search hosts by alias, notes or tag',
         noMatches: 'No matching hosts',
         jump: 'Jump host alias',
-        direct: 'Leave blank for direct access',
         compression: 'Enable compression',
-        externalHint: 'Trust the host key first. OTP requires a direct connection and a configured helper or manual terminal input. FIDO2 requires a loaded security key, Kerberos a valid ticket.',
+        editHost: 'Edit connection',
+        connection: 'Connection',
+        login: 'Sign-in',
+        advanced: 'Advanced settings',
+        notesTags: 'Notes and tags',
+        connectDirect: 'Direct',
+        retry: 'Retry',
+        saving: 'Saving…',
+        discard: 'Discard your unsaved changes?',
+        loadFailed: 'Could not load connection details',
+        required: 'Complete this field',
+        invalidAlias: 'Use letters A–Z, numbers, dots, underscores or hyphens',
+        duplicateAlias: 'This alias is already in use',
+        invalidPort: 'Enter a whole number from 1 to 65535',
+        jumpLoop: 'A jump chain cannot visit the same host twice',
+        jumpLimit: 'Use at most 8 jump hosts',
+        otpDirect: 'OTP requires a direct connection. Remove the jump host first.',
+        agentHint: 'Uses keys loaded in SSH Agent.',
+        otpHint: 'Direct connections only. Trust the host key and configure a helper or enter the code in an interactive terminal.',
+        fidoHint: 'Trust the host key and load your security key into SSH Agent.',
+        kerberosHint: 'Trust the host key and make sure your Kerberos ticket is valid.',
+        storedPassword: 'Password saved',
+        storedCredential: 'Using linked credentials',
+        replacePassword: 'Change password',
+        keepPassword: 'Keep credentials',
+        keySource: 'Private key source',
+        localPath: 'Local path',
+        upload: 'Upload file',
+        privateKey: 'Private key path',
+        selectPrivateKey: 'Select a private key file',
+        keyFormats: 'OpenSSH and PEM files are stored in the vault.',
+        keepPassphrase: 'Leave blank to keep the current passphrase',
+        defaultShell: 'Separate shells with commas. The first is the default.',
+        tagsHint: 'Separate with commas',
         strict: 'Require a trusted host key',
         identity: 'Fingerprints and keys',
+        identitySave: 'Save the connection and sign-in settings before managing fingerprints and keys.',
+        identityHint: 'These actions take effect immediately, even if you cancel the edit.',
+        identitySync: 'Could not refresh the key status. Retry before saving.',
+        loginKeys: 'Login keys',
+        keySecret: 'Key passphrase',
+        keyType: 'Key type',
+        useKey: 'Use for sign-in',
+        trusted: 'Trusted',
         stored: 'Saved host fingerprints',
         scan: 'Scan host keys',
         unknownKey: 'No saved fingerprints',
@@ -317,7 +392,7 @@ window.__ModuleLoader__.load({
         revoked: 'Remote public key removed. Local files retained.',
         rotated: 'New key verified and old public key removed.',
         deployPrompt: 'Add this public key to authorized_keys? Current login settings will be preserved.',
-        verified: 'Key login verified. Edit the host to use the private key path below and its passphrase.',
+        verified: 'Verified. Choose “Use for sign-in” and save the connection to switch keys.',
         keyHint: 'Enter a new key passphrase. Private keys are saved in the vault keys directory. Deployment requires a POSIX host.',
         sectionTitle: 'SSH Connections',
         heading: 'SSH Connections',
@@ -390,13 +465,10 @@ window.__ModuleLoader__.load({
         notAuthorized: 'The host rejected the request (not authenticated). Refresh the page and try again.',
         chooseFile: 'Choose file',
         noFileChosen: 'No file chosen',
-        usernameKeyHint: 'Key authentication still needs the account — SSH connects as user@host.',
         openVault: 'Open in file manager',
         openWorking: 'Opening…',
         openDone: 'Opened',
         healthIdle: 'Not checked yet',
-        keyAcceptHint: 'OpenSSH keys (id_rsa / id_ed25519, usually without an extension) and PEM keys (.pem / .key) '
-          + 'are accepted. If your key is not listed, switch the file type filter to “All files”.',
         keyIsPublic: 'This is a public key; it cannot be used to log in. Choose the private key without the .pub suffix.',
         keyIsPpk: 'This is a PuTTY .ppk key, which OpenSSH cannot use directly. Convert it with puttygen first.',
         keyNotPrivate: 'This is not an OpenSSH/PEM private key (no BEGIN … PRIVATE KEY header).',
@@ -441,17 +513,15 @@ window.__ModuleLoader__.load({
         sitesIntro: 'Transfer files by alias over FTP, FTPS or SFTP.',
         sitesEmpty: 'No FTP sites configured yet.',
         addSite: 'Add site',
-        siteAlias: 'Alias',
+        editSite: 'Edit site',
         siteHost: 'Site address',
-        sitePort: 'Port',
-        sitePortAuto: 'Blank uses the protocol default',
         siteProtocol: 'Protocol',
-        siteFtpsMode: 'FTPS mode',
-        siteFtpsExplicit: 'Explicit (port 21, AUTH TLS)',
-        siteFtpsImplicit: 'Implicit (port 990, TLS from the start)',
+        siteFtpsExplicit: 'FTPS (explicit TLS)',
+        siteFtpsImplicit: 'FTPS (implicit TLS)',
+        siteFtpWarning: 'FTP sends credentials and files in cleartext. Prefer FTPS or SFTP.',
+        verifyCert: 'Verify certificate',
         siteRootPath: 'Remote root',
         siteRootPathHint: 'Relative paths resolve against it, e.g. /www/site; blank means the server root',
-        siteAuthType: 'Authentication',
         siteInsecure: 'Skip certificate verification',
         siteInsecureHint: 'Only for lab setups with self-signed certificates; the server identity is no longer checked.',
         siteCaCert: 'CA certificate path (optional)',
@@ -566,9 +636,6 @@ window.__ModuleLoader__.load({
       sectionHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' },
       sectionTitle: { margin: 0, fontSize: '14px', fontWeight: 600, color: C.text },
       row: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' },
-      form: { border: `0.5px solid ${C.border}`, borderRadius: C.radiusMd, background: C.surfaceStrong, padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' },
-      fields: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(190px, 100%), 1fr))', gap: '10px' },
-      field: { display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 },
       label: { fontSize: '12px', color: C.textDim },
       input: {
         // 与宿主 .wrap / .input 对齐：bg-layer-1 底、border-l4 描边、label-primary 字。
@@ -729,6 +796,59 @@ window.__ModuleLoader__.load({
     // inline style 表达不了的状态。选择器与宿主的 hover / active / disabled 行为对齐：
     // 主按钮用 data-variant 排除，改走宿主自己的 button-primary-hover。
     const SCOPE = 'dsh-ssh-vault'
+    const EDITOR_CSS = `
+      .${SCOPE} .sv-browse:not([hidden]) { display: contents; }
+      .${SCOPE} .sv-editor { min-width: 0; margin: 0; }
+      .${SCOPE} .sv-editor-head {
+        position: sticky; top: 0; z-index: 2; background: var(--dsw-alias-bg-layer-2, Canvas);
+        padding: 4px 0 14px; border-bottom: 1px solid ${C.border}; flex-wrap: wrap;
+      }
+      .${SCOPE} .sv-editor-head h3 { flex: 1; min-width: 7ch; margin: 0 0 0 4px; font-size: 17px; font-weight: 600; }
+      .${SCOPE} .sv-editor-head button { min-height: 32px; padding: 0 15px; }
+      .${SCOPE} .sv-editor fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+      .${SCOPE} .sv-editor section { display: grid; gap: 12px; padding: 17px 0 19px; }
+      .${SCOPE} .sv-editor section h4 { margin: 0; font-size: 14px; font-weight: 600; }
+      .${SCOPE} .sv-editor section + section, .${SCOPE} .sv-editor details { border-top: 1px solid ${C.border}; }
+      .${SCOPE} .sv-editor summary { display: flex; gap: 10px; align-items: center; cursor: pointer; padding: 13px 2px; list-style: none; }
+      .${SCOPE} .sv-editor summary::-webkit-details-marker { display: none; }
+      .${SCOPE} .sv-editor summary > span:first-of-type { font-weight: 500; flex: none; }
+      .${SCOPE} .sv-editor summary svg { color: ${C.textDim}; }
+      .${SCOPE} .sv-preview { flex: 1; min-width: 0; font-size: 12px; color: ${C.textDim}; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; text-align: right; }
+      .${SCOPE} .sv-editor details[open] > summary svg:last-child { transform: rotate(180deg); }
+      .${SCOPE} .sv-editor details[open] .sv-preview { visibility: hidden; }
+      .${SCOPE} .sv-fold-body { display: grid; gap: 12px; padding: 0 0 16px; }
+      .${SCOPE} .sv-pair, .${SCOPE} .sv-endpoint { display: grid; gap: 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .${SCOPE} .sv-endpoint { grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) 82px; }
+      .${SCOPE} .sv-control { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; color: ${C.textDim}; }
+      .${SCOPE} .sv-control :is(input, select) {
+        box-sizing: border-box; min-width: 0; width: 100%; height: 34px; padding: 0 10px; scroll-margin-top: 74px;
+        border: 1px solid ${C.borderSubtle}; border-radius: ${C.radiusSm}; background: ${C.inputBg}; color: ${C.text}; font: inherit; font-size: 13px;
+      }
+      .${SCOPE} .sv-control select { cursor: pointer; }
+      .${SCOPE} .sv-editor [aria-invalid=true] { border-color: ${C.bad}; }
+      .${SCOPE} .sv-editor :is(input,select,button):disabled { opacity: .55; cursor: not-allowed; }
+      .${SCOPE} .sv-credential { padding: 8px 10px; border-radius: ${C.radiusSm}; background: ${C.surface}; font-size: 12px; }
+      .${SCOPE} .sv-credential .sv-btn { min-height: 27px; font-size: 12px; padding: 0 9px; }
+      .${SCOPE} .sv-key-source { display: flex; flex-wrap: wrap; gap: 3px; padding: 3px; background: ${C.surface}; border-radius: ${C.radiusSm}; }
+      .${SCOPE} .sv-key-source button { border: none; flex: 1; font-size: 12px; min-height: 28px; }
+      .${SCOPE} .sv-key-source button[aria-pressed=true] { background: ${C.inputBg}; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+      .${SCOPE} .sv-editor .sv-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+      .${SCOPE} .sv-editor .sv-check input { margin: 0; }
+      .${SCOPE} .sv-identity { display: grid; gap: 10px; min-width: 0; }
+      .${SCOPE} .sv-identity > div, .${SCOPE} .sv-identity select { min-width: 0; }
+      .${SCOPE} .sv-identity .sv-key-head { padding-top: 14px; border-top: 1px solid ${C.border}; }
+      .${SCOPE} .sv-fingerprint { padding: 8px 10px; border-radius: ${C.radiusSm}; background: ${C.surface}; }
+      .${SCOPE} .sv-fingerprint code { font-size: 12px; overflow-wrap: anywhere; }
+      .${SCOPE} .sv-fingerprint button { flex: none; }
+      .${SCOPE} .sv-warning { font-size: 12px; color: var(--dsw-alias-state-warn-primary, ${C.textDim}); }
+      @container sv-list (max-width: 460px) {
+        .${SCOPE} .sv-endpoint { grid-template-columns: minmax(0,1fr) 76px; }
+        .${SCOPE} .sv-endpoint > :first-child { grid-column: 1/-1; }
+        .${SCOPE} .sv-pair { grid-template-columns: minmax(0,1fr); }
+        .${SCOPE} .sv-editor-head button { padding: 0 10px; }
+        .${SCOPE} .sv-editor-head h3 { font-size: 15px; }
+      }
+    `
     // 容器宽度取决于设置侧栏，不能用整个桌面窗口的宽度决定布局。
     const LIST_CSS = `
       .${SCOPE} { container: sv-list / inline-size; min-width: 0; overflow-wrap: anywhere; }
@@ -829,9 +949,10 @@ window.__ModuleLoader__.load({
       `.${SCOPE} button[data-variant="primary"] { background: ${C.primaryFill}; }`,
       `.${SCOPE} button[data-variant="primary"]:hover:not(:disabled) { background: var(--dsw-alias-button-primary-hover, ${C.primaryFill}); }`,
       `.${SCOPE} button:disabled { opacity: .4; cursor: not-allowed; }`,
-      `.${SCOPE} :is(button, a, summary, input):focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, currentColor); outline-offset: 1px; }`,
+      `.${SCOPE} :is(button, a, summary, input, select):focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary, currentColor); outline-offset: 1px; }`,
       `.${SCOPE} input::placeholder { color: var(--dsw-alias-label-tertiary, ${C.textDim}); }`,
       LIST_CSS,
+      EDITOR_CSS,
     ].join('\n')
 
     /**
@@ -908,14 +1029,6 @@ window.__ModuleLoader__.load({
       return null
     }
 
-    /** 一行表单字段。 */
-    function Field(props) {
-      return h('label', { style: S.field },
-        h('span', { style: S.label }, props.label),
-        props.children,
-        props.hint ? h('span', { style: S.hint }, props.hint) : null)
-    }
-
     /**
      * 认证方式徽章。
      * @param host - 列表里的一条主机记录。
@@ -956,10 +1069,11 @@ window.__ModuleLoader__.load({
     }
 
     /** SSH 和 FTP 共用双行列表，敏感操作放在更多菜单。 */
-    function ConnectionRow({ host, site, health, test, editing, onTest, onEdit, onRemove, actions, panel, choice, children }) {
+    function ConnectionRow({ host, site, health, test, onTest, onEdit, onRemove, actions, choice }) {
       const t = useT()
       const [expanded, setExpanded] = useState(false)
       const [showTest, setShowTest] = useState(false)
+      const nameRef = useRef(null)
       const record = host ?? site
       const running = test?.status === 'running'
       const resultLabel = site
@@ -979,7 +1093,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'sv-item', role: 'group', 'aria-label': record.alias },
         h('div', { className: 'sv-bar sv-line' },
           h('button', {
-            className: 'sv-name sv-grow', title: choice?.disabled ? t('manualOnly') : subtitle,
+            ref: nameRef, className: 'sv-name sv-grow', title: choice?.disabled ? t('manualOnly') : subtitle,
             'aria-expanded': choice ? undefined : expanded, 'aria-pressed': choice?.checked,
             disabled: choice?.disabled, onClick: choice ? choice.onChange : toggle,
           },
@@ -997,7 +1111,7 @@ window.__ModuleLoader__.load({
           choice ? h('input', { type: 'checkbox', className: 'sv-end', 'aria-label': record.alias, ...choice })
             : h(ConnectionMenu, { alias: record.alias },
               h('button', { className: 'sv-btn', onClick: toggle }, icon('info'), t('details')),
-              h('button', { className: 'sv-btn', onClick: onEdit }, icon('edit'), editing ? t('cancel') : t('edit')),
+              h('button', { className: 'sv-btn', onClick: () => onEdit(nameRef.current) }, icon('edit'), t('edit')),
               actions,
               h('hr'),
               h('button', { className: 'sv-btn', style: { color: C.bad }, onClick: onRemove }, icon('remove'), t('remove')))),
@@ -1016,408 +1130,342 @@ window.__ModuleLoader__.load({
               h('span', { className: 'sv-grow', style: test.status === 'ok' ? S.okText : S.badText }, resultLabel),
               h('button', { className: 'sv-btn sv-icon', 'aria-label': t('done'), onClick: () => setShowTest(false) }, icon('close'))),
             test.detail ? h('pre', { style: S.pre }, test.detail) : null,
-            test.notes?.length ? h('pre', { style: S.pre }, test.notes.join('\n')) : null) : null,
-          panel, children))
+            test.notes?.length ? h('pre', { style: S.pre }, test.notes.join('\n')) : null) : null))
     }
 
-    /** 新增／编辑表单。 */
-    function HostForm(props) {
+    // 列表只含脱敏地址。先读取地址再创建草稿，避免迟到的响应覆盖输入。
+    function ConnectionEditor({ record, site, entries, health, onDone, onCancel, reload }) {
       const t = useT()
-      const existing = props.record
-      const [alias, setAlias] = useState(existing ? existing.alias : '')
-      const [host, setHost] = useState('')
-      const [port, setPort] = useState('22')
-      const [username, setUsername] = useState('')
-      const [authType, setAuthType] = useState(existing ? existing.authType : 'password')
-      const [password, setPassword] = useState('')
-      const [certificatePath, setCertificatePath] = useState(existing?.certificatePath ?? '')
-      const [keyPath, setKeyPath] = useState(existing && existing.privateKeyPath ? existing.privateKeyPath : '')
-      const [keyFile, setKeyFile] = useState(null)
-      const [keyFileError, setKeyFileError] = useState('')
-      const [passphrase, setPassphrase] = useState('')
-      const [jump, setJump] = useState(existing?.jump ?? '')
-      const [strict, setStrict] = useState(existing?.hostKeyPolicy === 'strict')
-      const [compression, setCompression] = useState(existing?.compression === true)
-      const [shell, setShell] = useState(existing ? existing.shell : 'bash')
-      const [description, setDescription] = useState(existing ? existing.description : '')
-      const [tags, setTags] = useState(existing && existing.tags.length > 0 ? existing.tags.join(', ') : '')
-      const [bindAddress, setBindAddress] = useState(existing ? existing.bindAddress : '')
+      const tRef = useRef(t)
+      tRef.current = t
+      const [attempt, setAttempt] = useState(0)
+      const [address, setAddress] = useState(null)
       const [error, setError] = useState('')
-      const [busy, setBusy] = useState(false)
-
-      // 编辑一台已存在的主机时，地址与账号需要先向宿主索取（列表里是脱敏值）。
+      const root = useRef(null)
+      const alias = record?.alias
       useEffect(() => {
-        if (!existing) return
-        let alive = true
-        // reveal 的失败结果本来就不展示，取词函数用默认值即可，免得语言切换触发重复请求。
-        call('reveal', { alias: existing.alias }).then((result) => {
-          if (!alive || !result.ok) return
-          setHost(result.value.host ?? '')
-          setPort(String(result.value.port ?? 22))
-          setUsername(result.value.username ?? '')
+        root.current?.scrollIntoView({ block: 'start' })
+        if (!alias) return
+        root.current?.focus({ preventScroll: true })
+        let active = true
+        call(site ? 'revealSite' : 'reveal', { alias }, tRef.current).then((result) => {
+          if (!active) return
+          if (!result.ok) setError(result.error)
+          else if (!result.value?.host || !result.value.username) setError(tRef.current('loadFailed'))
+          else setAddress(result.value)
         })
-        return () => { alive = false }
-      }, [existing])
+        return () => { active = false }
+      }, [alias, site, attempt])
 
-      const submit = async () => {
-        setError('')
-        if (alias.trim().length === 0 || host.trim().length === 0 || username.trim().length === 0) {
-          setError(t('errorRequired'))
+      const title = site ? t(record ? 'editSite' : 'addSite') : t(record ? 'editHost' : 'add')
+      const loading = record && !address
+      return h('div', { ref: root, className: 'sv-editor', tabIndex: loading ? -1 : undefined, 'aria-label': title,
+        onKeyDown: (event) => {
+          if (loading && event.key === 'Escape') { event.stopPropagation(); onCancel() }
+        } },
+        loading ? h('div', { style: S.page },
+          h('div', { className: 'sv-bar sv-editor-head' },
+            h('h3', null, title),
+            h('button', { className: 'sv-btn', onClick: onCancel }, t('cancel'))),
+          error ? h('div', { style: S.row },
+            h('span', { style: S.error, role: 'alert' }, error),
+            h('button', { style: S.button, onClick: () => { setError(''); setAttempt(attempt + 1) } }, t('retry')))
+            : h('span', { role: 'status', style: S.label }, t('loading')))
+          : h(ConnectionForm, { record: record ? { ...record, ...address } : null, site, entries, title, health, onCancel, onDone, reload }))
+    }
+
+    const sitePorts = { ftp: 21, ftps: 21, 'ftps-implicit': 990, sftp: 22 }
+
+    /** 连接草稿不进入列表。认证方式决定可见字段和提交内容。 */
+    function ConnectionForm({ record, site, entries, title, health, onCancel, onDone, reload }) {
+      const t = useT()
+      const form = useRef(null)
+      const fileInput = useRef(null)
+      useEffect(() => { form.current?.elements.namedItem('alias')?.focus({ preventScroll: true }) }, [])
+      const [initial, setInitial] = useState(() => {
+        const protocol = record?.protocol === 'ftps' && record.ftpsMode === 'implicit' ? 'ftps-implicit' : record?.protocol || 'ftp'
+        return {
+        alias: record?.alias ?? '', host: record?.host ?? '', port: String(record?.port || (site ? sitePorts[protocol] : 22)),
+        username: record?.username ?? '', authType: record?.authType ?? 'password',
+        password: '', passphrase: '', keyPath: record?.privateKeyPath ?? '', certificatePath: record?.certificatePath ?? '',
+        keySource: record?.privateKeyPath ? 'path' : 'upload', keyFile: null,
+        uploadPassphrase: '', uploadCertificatePath: '',
+        ...(site ? {
+          protocol, rootPath: record?.rootPath ?? '', caCert: record?.caCert ?? '', siteInsecure: !!record?.insecure,
+        } : {
+          jump: record?.jump ?? '', shell: record?.shell ?? 'bash',
+          strict: record?.hostKeyPolicy === 'strict', compression: !!record?.compression,
+        }),
+        bindAddress: record?.bindAddress ?? '',
+        description: record?.description ?? '', tags: record?.tags.join(', ') ?? '',
+        }
+      })
+      const [draft, setDraft] = useState(initial)
+      const [replacePassword, setReplacePassword] = useState(false)
+      const [errors, setErrors] = useState({})
+      const [busy, setBusy] = useState(false)
+      const [reading, setReading] = useState(false)
+      const [identityBusy, setIdentityBusy] = useState(false)
+      const [syncFailed, setSyncFailed] = useState(false)
+      const [showIdentity, setShowIdentity] = useState(false)
+      const { protocol, keySource, keyFile } = draft
+      const ftps = protocol === 'ftps' || protocol === 'ftps-implicit'
+      const passwordOnly = site && protocol !== 'sftp'
+      const authType = passwordOnly ? 'password' : draft.authType
+      const saving = busy || reading || identityBusy
+      const external = !!externalAuth[authType]
+      const upload = keySource === 'upload'
+      // 口令和证书只跟随各自来源的私钥，来回切换不丢失草稿。
+      const passphrase = upload ? 'uploadPassphrase' : 'passphrase'
+      const certificate = upload ? 'uploadCertificatePath' : 'certificatePath'
+      const savedPassword = !!(record?.hasPassword || record?.credentialRef)
+      const keepPassword = savedPassword && !replacePassword
+      const changes = Object.keys(initial).filter((key) => draft[key] !== initial[key])
+      const identityBlocked = changes.some((key) => key !== 'description' && key !== 'tags')
+      const cancel = () => {
+        if (!busy && !identityBusy && (!changes.length || window.confirm(t('discard')))) onCancel()
+      }
+      const update = (name, value) => {
+        setDraft((current) => ({ ...current, [name]: value }))
+        setErrors((current) => name === 'authType' || name === 'keySource' ? {}
+          : { ...current, [name]: '', save: '' })
+      }
+
+      const changeProtocol = (event) => {
+        const next = event.target.value
+        // 默认端口跟着协议变，保留用户配置的非标准端口。
+        const auto = !draft.port.trim() || Number(draft.port) === sitePorts[protocol]
+        setDraft({ ...draft, protocol: next, port: auto ? String(sitePorts[next]) : draft.port })
+        setErrors({})
+      }
+
+      // 轮换即使未完成清理，也可能已经切换了登录私钥。保留备注草稿，不能用旧路径覆盖新密钥。
+      const syncIdentity = async () => {
+        const next = (await reload())?.hosts.find((entry) => entry.alias === record.alias)
+        setSyncFailed(!next)
+        if (!next) return
+        const keyPath = next.privateKeyPath || ''
+        setInitial((value) => ({ ...value, keyPath }))
+        setDraft((value) => ({ ...value, keyPath }))
+      }
+      const useKey = (keyPath, secret) => {
+        setDraft((value) => ({ ...value, authType: 'key', keySource: 'path', keyPath, passphrase: secret, certificatePath: '' }))
+        setErrors({})
+        form.current.elements.namedItem('authType')?.focus()
+      }
+
+      const pickFile = async (event) => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (!file) return
+        setReading(true)
+        const problem = await inspectKeyFile(file, t)
+        update('keyFile', problem ? null : file)
+        if (problem) setErrors((current) => ({ ...current, keyFile: problem }))
+        setReading(false)
+      }
+
+      const submit = async (event) => {
+        event.preventDefault()
+        if (saving || syncFailed) return
+        const alias = draft.alias.trim()
+        const host = draft.host.trim()
+        const username = draft.username.trim()
+        const port = site && !draft.port.trim() ? sitePorts[protocol] : Number(draft.port)
+        const invalid = {}
+        if (!alias) invalid.alias = t('required')
+        else if (!/^[A-Za-z0-9._-]+$/.test(alias)) invalid.alias = t('invalidAlias')
+        else if (alias !== record?.alias && entries.some((item) => item.alias === alias)) invalid.alias = t('duplicateAlias')
+        if (!host) invalid.host = t('required')
+        if ((draft.port.trim() && !/^\d+$/.test(draft.port.trim())) || port < 1 || port > 65535) invalid.port = t('invalidPort')
+        if (!username) invalid.username = t('required')
+        if (authType === 'password' && !keepPassword && !draft.password) invalid.password = t('required')
+        if (authType === 'key') {
+          if (upload && !keyFile) invalid.keyFile = errors.keyFile || t('selectPrivateKey')
+          if (!upload && !draft.keyPath.trim()) invalid.keyPath = t('required')
+        }
+        if (draft.jump) {
+          const hops = new Map(entries.map((entry) => [entry.alias, entry.jump]))
+          const seen = new Set([alias, record?.alias])
+          let depth = 0
+          for (let hop = draft.jump; hop; hop = hops.get(hop)) {
+            if (seen.has(hop)) { invalid.jump = t('jumpLoop'); break }
+            if (++depth > 8) { invalid.jump = t('jumpLimit'); break }
+            seen.add(hop)
+          }
+          if (authType === 'keyboard-interactive') invalid.jump = t('otpDirect')
+        }
+        setErrors(invalid)
+        const first = Object.keys(invalid)[0]
+        if (first) {
+          const input = form.current.elements.namedItem(first)
+          const group = input?.closest('details')
+          if (group) group.open = true
+          input?.focus()
           return
         }
-        if (authType === 'password' && password.length === 0 && !(existing?.hasPassword || existing?.credentialRef)) {
-          setError(t('errorRequired'))
-          return
+        const payload = {
+          alias, host, port, username, authType,
+          ...(record ? { renameFrom: record.alias } : {}),
+          ...(site ? {
+            protocol: ftps ? 'ftps' : protocol, rootPath: draft.rootPath.trim(),
+            ...(ftps ? {
+              ftpsMode: protocol === 'ftps-implicit' ? 'implicit' : 'explicit',
+              insecure: draft.siteInsecure, caCert: draft.caCert.trim(),
+            } : {}),
+          } : {
+            jump: draft.jump, compression: draft.compression,
+            hostKeyPolicy: external || draft.strict ? 'strict' : 'accept-new',
+            shell: draft.shell.trim() || 'bash',
+          }),
+          bindAddress: draft.bindAddress.trim(),
+          description: draft.description,
+          tags: draft.tags.split(/[,，]/).map((tag) => tag.trim()).filter(Boolean),
         }
         setBusy(true)
-        const payload = {
-          alias: alias.trim(),
-          // 编辑时带上旧别名：改名要靠它定位原记录，凭据、私钥路径、备注才会跟着搬过去。
-          ...(existing !== null ? { renameFrom: existing.alias } : {}),
-          host: host.trim(),
-          port: Number(port),
-          username: username.trim(),
-          authType, jump: jump.trim(), compression,
-          hostKeyPolicy: externalAuth[authType] || strict ? 'strict' : 'accept-new',
-          shell,
-          description,
-          tags: tags.split(',').map((tag) => tag.trim()).filter((tag) => tag.length > 0),
-          bindAddress,
-        }
-        if (authType === 'password') payload.password = password
-        else if (authType === 'key') {
-          payload.privateKeyPath = keyPath.trim()
-          payload.certificatePath = certificatePath.trim()
-          if (passphrase.length > 0) payload.passphrase = passphrase
-          if (keyFile) {
+        if (authType === 'password') payload.password = keepPassword ? '' : draft.password
+        if (authType === 'key') {
+          payload.certificatePath = draft[certificate].trim()
+          if (draft[passphrase]) payload.passphrase = draft[passphrase]
+          if (!upload) payload.privateKeyPath = draft.keyPath.trim()
+          else {
             try {
               payload.privateKeyFile = { name: keyFile.name, base64: await readAsBase64(keyFile) }
             } catch {
               setBusy(false)
-              setError(t('transportError'))
+              setErrors({ keyFile: t('keyReadError') })
               return
             }
           }
         }
-        const result = await call('save', payload, t)
-        setBusy(false)
+        const result = await call(site ? 'saveSite' : 'save', payload, t)
         if (!result.ok) {
-          setError(result.error)
+          setBusy(false)
+          setErrors({ save: result.error })
+          form.current?.scrollIntoView({ block: 'start' })
           return
         }
-        props.onDone(alias.trim())
+        await onDone(alias)
       }
 
-      return h('div', { style: S.form },
-        h('div', { style: S.fields },
-          h(Field, { label: t('alias') },
-            h('input', { style: S.input, value: alias, onChange: (e) => setAlias(e.target.value) })),
-          h(Field, { label: t('host') },
-            h('input', { style: S.input, value: host, placeholder: '192.0.2.10', onChange: (e) => setHost(e.target.value) })),
-          h(Field, { label: t('port') },
-            h('input', { style: S.input, value: port, inputMode: 'numeric', onChange: (e) => setPort(e.target.value) })),
-          h(Field, { label: t('username'), hint: authType === 'key' ? t('usernameKeyHint') : undefined },
-            h('input', { style: S.input, value: username, onChange: (e) => setUsername(e.target.value) }))),
-
-        h('div', { style: S.row },
-          h('span', { style: S.label }, t('authType')),
-          h('label', { style: S.row },
-            h('input', { type: 'radio', checked: authType === 'password', onChange: () => setAuthType('password') }),
-            t('authPassword')),
-          h('label', { style: S.row },
-            h('input', { type: 'radio', checked: authType === 'key', onChange: () => setAuthType('key') }),
-            t('authKey')),
-          h('label', { style: S.row },
-            h('input', { type: 'radio', checked: authType === 'agent', onChange: () => setAuthType('agent') }),
-            'SSH Agent'),
-          ...Object.entries(externalAuth).map(([mode, label]) => h('label', { key: mode, style: S.row },
-            h('input', { type: 'radio', checked: authType === mode, onChange: () => setAuthType(mode) }), label))),
-        externalAuth[authType] ? h('p', { style: S.hint }, t('externalHint')) : null,
-
-        authType === 'password'
-          ? h(Field, { label: t('password'), hint: existing && existing.hasPassword ? t('passwordKeep') : undefined },
-            h('input', { style: S.input, type: 'password', value: password, autoComplete: 'new-password', onChange: (e) => setPassword(e.target.value) }))
-          : authType !== 'key' ? null : h('div', { style: S.fields },
-            h(Field, { label: t('keyUpload'), hint: `${t('keyUploadHint')}　${t('keyAcceptHint')}` },
-              // 原生 file input 自带边框与内边距，塞进 28px 的输入框里就会像截图那样错位。
-              // 隐藏它、用自己的按钮当触发器，高度与圆角便与其它控件一致。
-              h('label', { style: { ...S.button, alignSelf: 'flex-start' } },
-                t('chooseFile'),
-                h('input', {
-                  type: 'file',
-                  // accept 只是给文件选择器的建议：无扩展名的 id_rsa 仍需切到「所有文件」，
-                  // 真正的把关在 inspectKeyFile（本机预检）与 Host 侧的内容校验。
-                  accept: '.pem,.key,.ppk,.openssh,application/x-pem-file',
-                  style: { display: 'none' },
-                  onChange: async (e) => {
-                    const picked = e.target.files && e.target.files[0] ? e.target.files[0] : null
-                    setKeyFileError('')
-                    if (picked === null) {
-                      setKeyFile(null)
-                      return
-                    }
-                    const problem = await inspectKeyFile(picked, t)
-                    if (problem !== null) {
-                      // 选错就地拒绝并清空，免得把无关文件传上去再被 Host 退回来。
-                      setKeyFile(null)
-                      setKeyFileError(problem)
-                      e.target.value = ''
-                      return
-                    }
-                    setKeyFile(picked)
-                  },
-                })),
-              h('span', { style: keyFileError.length > 0 ? S.badText : S.hint },
-                keyFileError.length > 0
-                  ? keyFileError
-                  : keyFile ? `${t('keyUploaded')}: ${keyFile.name}` : t('noFileChosen'))),
-            h(Field, { label: t('keyPath') },
-              h('input', { style: S.input, value: keyPath, placeholder: 'C:\\keys\\id_rsa', onChange: (e) => setKeyPath(e.target.value) })),
-            h(Field, { label: t('certificatePath') },
-              h('input', { style: S.input, value: certificatePath, placeholder: 'C:\\keys\\id_ed25519-cert.pub', onChange: (e) => setCertificatePath(e.target.value) })),
-            h(Field, { label: t('passphrase'), hint: t('passphraseHint') },
-              h('input', { style: S.input, type: 'password', autoComplete: 'new-password', value: passphrase, onChange: (e) => setPassphrase(e.target.value) }))),
-
-        h('div', { style: S.fields },
-          h(Field, { label: t('jump') },
-            h('input', { style: S.input, value: jump, placeholder: t('direct'), onChange: (e) => setJump(e.target.value) })),
-          h(Field, { label: t('shell'), hint: t('shellHint') },
-            h('input', { style: S.input, value: shell, placeholder: 'bash', onChange: (e) => setShell(e.target.value) })),
-          h(Field, { label: t('bindAddress') },
-            h('input', { style: S.input, value: bindAddress, onChange: (e) => setBindAddress(e.target.value) })),
-          h(Field, { label: t('description') },
-            h('input', { style: S.input, value: description, onChange: (e) => setDescription(e.target.value) })),
-          h(Field, { label: t('tags') },
-            h('input', { style: S.input, value: tags, onChange: (e) => setTags(e.target.value) }))),
-
-        h('div', { style: S.row },
-          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: !!externalAuth[authType] || strict, disabled: !!externalAuth[authType], onChange: (e) => setStrict(e.target.checked) }), t('strict')),
-          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: compression, onChange: (e) => setCompression(e.target.checked) }), t('compression'))),
-        error.length > 0 ? h('div', { style: S.error }, error) : null,
-        h('div', { style: S.row },
-          h('button', { 'data-variant': 'primary', style: { ...S.button, ...S.primary }, disabled: busy, onClick: submit }, t('save')),
-          h('button', { style: S.button, disabled: busy, onClick: props.onCancel }, t('cancel'))))
-    }
-
-    /**
-     * FTP 站点的「新增／编辑」表单。
-     *
-     * 与 {@link HostForm} 刻意分成两个组件而不是塞进同一个：两者的字段集只在
-     * 「别名 / 地址 / 端口 / 账号 / 口令」上重合，其余完全不搭——主机有 shell 与 sudo，
-     * 站点有协议、FTPS 模式、远端根目录与证书选项。合在一起会让一半字段永远不适用。
-     *
-     * 编辑时同样先 `revealSite` 取回真实地址（列表里是脱敏值），否则一保存就把
-     * `192.168.*.*` 写回保险库，站点从此连不上。
-     *
-     * @param props - `record` 为要编辑的站点视图（新增时为 null）。
-     */
-    function SiteForm(props) {
-      const t = useT()
-      const existing = props.record
-      const [alias, setAlias] = useState(existing ? existing.alias : '')
-      const [host, setHost] = useState('')
-      const [port, setPort] = useState(existing && existing.port > 0 ? String(existing.port) : '')
-      const [username, setUsername] = useState('')
-      const [protocol, setProtocol] = useState(existing ? existing.protocol : 'ftp')
-      const [ftpsMode, setFtpsMode] = useState(existing && existing.ftpsMode ? existing.ftpsMode : 'explicit')
-      const [rootPath, setRootPath] = useState(existing ? existing.rootPath : '')
-      const [authType, setAuthType] = useState(existing ? existing.authType : 'password')
-      const [password, setPassword] = useState('')
-      const [certificatePath, setCertificatePath] = useState(existing?.certificatePath ?? '')
-      const [keyPath, setKeyPath] = useState(existing && existing.privateKeyPath ? existing.privateKeyPath : '')
-      const [keyFile, setKeyFile] = useState(null)
-      const [keyFileError, setKeyFileError] = useState('')
-      const [passphrase, setPassphrase] = useState('')
-      const [insecure, setInsecure] = useState(existing ? existing.insecure === true : false)
-      const [caCert, setCaCert] = useState(existing ? existing.caCert : '')
-      const [bindAddress, setBindAddress] = useState(existing ? existing.bindAddress : '')
-      const [description, setDescription] = useState(existing ? existing.description : '')
-      const [tags, setTags] = useState(existing && existing.tags.length > 0 ? existing.tags.join(', ') : '')
-      const [error, setError] = useState('')
-      const [busy, setBusy] = useState(false)
-
-      useEffect(() => {
-        if (!existing) return undefined
-        let alive = true
-        call('revealSite', { alias: existing.alias }).then((result) => {
-          if (!alive || !result.ok) return
-          setHost(result.value.host ?? '')
-          setPort(result.value.port ? String(result.value.port) : '')
-          setUsername(result.value.username ?? '')
-          setRootPath(result.value.rootPath ?? '')
-        })
-        return () => { alive = false }
-      }, [existing])
-
-      // 切换协议时端口要跟着默认值走，否则从 ftp:21 改成隐式 FTPS 会继续停在 21 上，
-      // 握手必然失败，而错误只会说「TLS 失败」。
-      const changeProtocol = (next) => {
-        if (next !== 'sftp') setAuthType('password')
-        setProtocol(next)
-        setPort('')
+      const message = (name) => errors[name] ? h('span', { role: 'alert', style: S.error }, errors[name]) : null
+      const field = (name, label, props = {}, options) => {
+        const control = {
+          name, 'aria-label': t(label), 'aria-invalid': !!errors[name], value: draft[name],
+          onChange: (e) => update(name, e.target.value), ...props,
+        }
+        return h('label', { className: 'sv-control' }, t(label),
+          options ? h('select', control, ...options.map(([value, text]) => h('option', { key: value, value }, text)))
+            : h('input', control), message(name))
       }
+      const check = (name, forced = false) => h('label', { className: 'sv-check' },
+        h('input', { type: 'checkbox', checked: forced || draft[name], disabled: forced,
+          onChange: (event) => update(name, event.target.checked) }), t(name))
+      const fold = (symbol, label, preview, ...body) => h('details', null,
+        h('summary', null, icon(symbol), h('span', null, t(label)), h('span', { className: 'sv-preview' }, preview), icon('down')),
+        h('div', { className: 'sv-fold-body' }, ...body))
 
-      const submit = async () => {
-        setError('')
-        if (alias.trim().length === 0 || host.trim().length === 0 || username.trim().length === 0) {
-          setError(t('errorRequired'))
-          return
-        }
-        const needsPassword = authType === 'password' && password.length === 0 && !(existing && existing.hasPassword)
-        if (needsPassword) {
-          setError(t('errorRequired'))
-          return
-        }
-        setBusy(true)
-        const payload = {
-          alias: alias.trim(),
-          ...(existing !== null ? { renameFrom: existing.alias } : {}),
-          host: host.trim(),
-          ...(port.trim().length > 0 ? { port: Number(port) } : {}),
-          username: username.trim(),
-          protocol,
-          ...(protocol === 'ftps' ? { ftpsMode, insecure } : {}),
-          rootPath,
-          description,
-          tags: tags.split(',').map((tag) => tag.trim()).filter((tag) => tag.length > 0),
-          bindAddress,
-          ...(protocol === 'ftps' && caCert.trim().length > 0 ? { caCert: caCert.trim() } : {}),
-        }
-        if (authType === 'password') payload.password = password
-        else if (authType === 'agent') payload.authType = 'agent'
-        else {
-          payload.authType = 'key'
-          payload.privateKeyPath = keyPath.trim()
-          payload.certificatePath = certificatePath.trim()
-          if (passphrase.length > 0) payload.passphrase = passphrase
-          if (keyFile) {
-            try {
-              payload.privateKeyFile = { name: keyFile.name, base64: await readAsBase64(keyFile) }
-            } catch {
-              setBusy(false)
-              setError(t('transportError'))
-              return
-            }
+      const passwordField = keepPassword
+        ? h('div', { className: 'sv-bar sv-credential' },
+          icon('key'), h('span', { className: 'sv-grow' }, t(record.credentialRef ? 'storedCredential' : 'storedPassword')),
+          h('button', { type: 'button', className: 'sv-btn', onClick: () => setReplacePassword(true) }, t('replacePassword')))
+        : h('div', { style: S.row },
+          h('div', { className: 'sv-grow' }, field('password', 'password', {
+            type: 'password', autoComplete: 'new-password', autoFocus: replacePassword,
+          })),
+          savedPassword && h('button', { type: 'button', style: { ...S.button, alignSelf: 'flex-end' },
+            onClick: () => { update('password', ''); setReplacePassword(false) } }, t('keepPassword')))
+
+      const keyFields = authType === 'key' && h('div', { className: 'sv-fold-body' },
+        h('div', { className: 'sv-key-source', role: 'group', 'aria-label': t('keySource') },
+          ...['path', 'upload'].map((mode) => h('button', {
+            key: mode, type: 'button', className: 'sv-btn', 'aria-pressed': keySource === mode,
+            onClick: () => update('keySource', mode),
+          }, t(mode === 'path' ? 'localPath' : 'upload')))),
+        upload ? h('div', null,
+          h('div', { style: S.row },
+            h('input', { ref: fileInput, type: 'file', hidden: true, onChange: pickFile }),
+            h('button', { type: 'button', name: 'keyFile', style: S.button, 'aria-invalid': !!errors.keyFile,
+              onClick: () => fileInput.current?.click() }, t('chooseFile')),
+            h('span', { className: 'sv-grow', style: S.label }, keyFile?.name || t('keyFormats'))),
+          message('keyFile'))
+          : field('keyPath', 'privateKey', { placeholder: 'C:\\keys\\id_ed25519' }),
+        field(passphrase, 'passphrase', { type: 'password', autoComplete: 'new-password',
+          placeholder: !upload && record?.privateKeyPath === draft.keyPath.trim() ? t('keepPassphrase') : '' }),
+        field(certificate, 'certificatePath', { placeholder: 'C:\\keys\\id_ed25519-cert.pub' }))
+
+      const jumpOptions = site ? [] : entries.filter((item) => item.alias !== record?.alias).map((item) => [item.alias, item.alias])
+      if (draft.jump && !jumpOptions.some(([name]) => name === draft.jump)) jumpOptions.push([draft.jump, draft.jump])
+      const authHint = { agent: 'agentHint', 'keyboard-interactive': 'otpHint', fido: 'fidoHint', gssapi: 'kerberosHint' }[authType]
+      return h('form', {
+        ref: form, tabIndex: -1, noValidate: true, onSubmit: submit, 'aria-label': title, 'aria-busy': saving,
+        onKeyDown: (event) => {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            event.stopPropagation()
+            cancel()
           }
-        }
-        const result = await call('saveSite', payload, t)
-        setBusy(false)
-        if (!result.ok) {
-          setError(result.error)
-          return
-        }
-        props.onDone(alias.trim())
-      }
-
-      return h('div', { style: S.form },
-        h('div', { style: S.fields },
-          h(Field, { label: t('siteAlias') },
-            h('input', { style: S.input, value: alias, onChange: (e) => setAlias(e.target.value) })),
-          h(Field, { label: t('siteHost') },
-            h('input', { style: S.input, value: host, placeholder: 'ftp.example.com', onChange: (e) => setHost(e.target.value) })),
-          h(Field, { label: t('sitePort'), hint: t('sitePortAuto') },
-            h('input', { style: S.input, value: port, inputMode: 'numeric', onChange: (e) => setPort(e.target.value) })),
-          h(Field, { label: t('username') },
-            h('input', { style: S.input, value: username, onChange: (e) => setUsername(e.target.value) }))),
-
-        h('div', { style: S.row },
-          h('span', { style: S.label }, t('siteProtocol')),
-          h('label', { style: S.row },
-            h('input', { type: 'radio', checked: protocol === 'ftp', onChange: () => changeProtocol('ftp') }),
-            t('siteProtocolFtp')),
-          h('label', { style: S.row },
-            h('input', { type: 'radio', checked: protocol === 'ftps', onChange: () => changeProtocol('ftps') }),
-            t('siteProtocolFtps')),
-          h('label', { style: S.row },
-            h('input', { type: 'radio', checked: protocol === 'sftp', onChange: () => changeProtocol('sftp') }),
-            t('siteProtocolSftp'))),
-
-        protocol === 'ftps'
-          ? h('div', null,
-            h('div', { style: S.row },
-              h('span', { style: S.label }, t('siteFtpsMode')),
-              h('label', { style: S.row },
-                h('input', { type: 'radio', checked: ftpsMode === 'explicit', onChange: () => setFtpsMode('explicit') }),
-                t('siteFtpsExplicit')),
-              h('label', { style: S.row },
-                h('input', { type: 'radio', checked: ftpsMode === 'implicit', onChange: () => setFtpsMode('implicit') }),
-                t('siteFtpsImplicit'))),
-            h('label', { style: { ...S.row, alignItems: 'flex-start' } },
-              h('input', { type: 'checkbox', checked: insecure, onChange: (e) => setInsecure(e.target.checked) }),
-              h('span', null,
-                h('span', { style: S.label }, t('siteInsecure')),
-                h('span', { style: S.hint }, t('siteInsecureHint')))),
-            h(Field, { label: t('siteCaCert') },
-              h('input', { style: S.input, value: caCert, placeholder: 'C:\\certs\\ca.pem', onChange: (e) => setCaCert(e.target.value) })))
-          : null,
-
-        h('div', { style: S.row },
-          h('span', { style: S.label }, t('siteAuthType')),
-          h('label', { style: S.row },
-            h('input', { type: 'radio', checked: authType === 'password', onChange: () => setAuthType('password') }),
-            t('authPassword')),
-          protocol === 'sftp'
-            ? h('label', { style: S.row },
-              h('input', { type: 'radio', checked: authType === 'key', onChange: () => setAuthType('key') }),
-              t('authKey'))
-            : null,
-          protocol === 'sftp' ? h('label', { style: S.row },
-            h('input', { type: 'radio', checked: authType === 'agent', onChange: () => setAuthType('agent') }), 'SSH Agent') : null),
-
-        authType === 'key' && protocol === 'sftp'
-          ? h('div', { style: S.fields },
-            h(Field, { label: t('keyUpload'), hint: t('keyUploadHint') },
-              h('label', { style: { ...S.button, alignSelf: 'flex-start' } },
-                t('chooseFile'),
-                h('input', {
-                  type: 'file',
-                  accept: '.pem,.key,.ppk,.openssh,application/x-pem-file',
-                  style: { display: 'none' },
-                  onChange: async (e) => {
-                    const picked = e.target.files && e.target.files[0] ? e.target.files[0] : null
-                    setKeyFileError('')
-                    if (picked === null) {
-                      setKeyFile(null)
-                      return
-                    }
-                    const problem = await inspectKeyFile(picked, t)
-                    if (problem !== null) {
-                      setKeyFile(null)
-                      setKeyFileError(problem)
-                      e.target.value = ''
-                      return
-                    }
-                    setKeyFile(picked)
-                  },
-                })),
-              h('span', { style: keyFileError.length > 0 ? S.badText : S.hint },
-                keyFileError.length > 0
-                  ? keyFileError
-                  : keyFile ? `${t('keyUploaded')}: ${keyFile.name}` : t('noFileChosen'))),
-            h(Field, { label: t('keyPath') },
-              h('input', { style: S.input, value: keyPath, placeholder: 'C:\\keys\\id_rsa', onChange: (e) => setKeyPath(e.target.value) })),
-            h(Field, { label: t('certificatePath') },
-              h('input', { style: S.input, value: certificatePath, placeholder: 'C:\\keys\\id_ed25519-cert.pub', onChange: (e) => setCertificatePath(e.target.value) })),
-            h(Field, { label: t('passphrase'), hint: t('passphraseHint') },
-              h('input', { style: S.input, type: 'password', autoComplete: 'new-password', value: passphrase, onChange: (e) => setPassphrase(e.target.value) })))
-          : authType === 'agent' ? null : h(Field, { label: t('password'), hint: existing && existing.hasPassword ? t('passwordKeep') : undefined },
-            h('input', { style: S.input, type: 'password', value: password, autoComplete: 'new-password', onChange: (e) => setPassword(e.target.value) })),
-
-        h('div', { style: S.fields },
-          h(Field, { label: t('siteRootPath'), hint: t('siteRootPathHint') },
-            h('input', { style: S.input, value: rootPath, placeholder: '/www/site', onChange: (e) => setRootPath(e.target.value) })),
-          h(Field, { label: t('bindAddress') },
-            h('input', { style: S.input, value: bindAddress, onChange: (e) => setBindAddress(e.target.value) })),
-          h(Field, { label: t('description') },
-            h('input', { style: S.input, value: description, onChange: (e) => setDescription(e.target.value) })),
-          h(Field, { label: t('tags') },
-            h('input', { style: S.input, value: tags, onChange: (e) => setTags(e.target.value) }))),
-
-        error.length > 0 ? h('div', { style: S.error }, error) : null,
-        h('div', { style: S.row },
-          h('button', { 'data-variant': 'primary', style: { ...S.button, ...S.primary }, disabled: busy, onClick: submit }, t('save')),
-          h('button', { style: S.button, disabled: busy, onClick: props.onCancel }, t('cancel'))))
+        },
+      },
+      h('div', { className: 'sv-editor-head sv-bar' },
+        site ? icon('folder', 23) : record ? h(ConnectionIcon, { host: record, health }) : h(SshSettingsIcon, { size: 22 }),
+        h('h3', null, title),
+        h('button', { type: 'button', className: 'sv-btn', disabled: busy || identityBusy, onClick: cancel }, t('cancel')),
+        h('button', { type: 'submit', className: 'sv-btn', 'data-variant': 'primary', style: S.primary,
+          disabled: saving || syncFailed }, t(busy ? 'saving' : 'save'))),
+      message('save'),
+      syncFailed && h('div', { role: 'alert', style: S.row },
+        h('span', { style: S.badText }, t('identitySync')),
+        h('button', { type: 'button', style: S.button, disabled: saving, onClick: syncIdentity }, t('retry'))),
+      h('fieldset', { disabled: saving },
+        h('section', null,
+          h('h4', null, t('connection')),
+          h('div', { className: 'sv-endpoint' },
+            field('alias', 'alias', { placeholder: site ? 'files' : 'web-01' }),
+            field('host', site ? 'siteHost' : 'host', { placeholder: site ? 'files.example.com' : '192.0.2.10' }),
+            field('port', 'port', { inputMode: 'numeric', placeholder: site ? String(sitePorts[protocol]) : '22' })),
+          site && h('div', { className: 'sv-pair' },
+            field('protocol', 'siteProtocol', { onChange: changeProtocol }, [
+              ['ftp', t('siteProtocolFtp')], ['ftps', t('siteFtpsExplicit')],
+              ['ftps-implicit', t('siteFtpsImplicit')], ['sftp', t('siteProtocolSftp')],
+            ]),
+            field('rootPath', 'siteRootPath', { placeholder: '/', title: t('siteRootPathHint') })),
+          protocol === 'ftp' && h('span', { className: 'sv-warning' }, t('siteFtpWarning')),
+          ftps && draft.siteInsecure && h('span', { className: 'sv-warning' }, t('siteInsecureHint'))),
+        h('section', null,
+          h('h4', null, t('login')),
+          h('div', { className: passwordOnly ? undefined : 'sv-pair' },
+            field('username', 'username', { autoComplete: 'off' }),
+            !passwordOnly && field('authType', 'authType', {}, [
+              ['password', t('authPassword')], ['key', t('authKey')], ['agent', 'SSH Agent'], ...site ? [] : Object.entries(externalAuth),
+            ])),
+          authType === 'password' ? passwordField : keyFields,
+          authHint && h('div', { style: S.label }, t(authHint))),
+        !site && record && h('details', { onToggle: (e) => { if (e.currentTarget.open) setShowIdentity(true) } },
+          h('summary', null, icon('key'), h('span', null, t('identity')),
+            h('span', { className: 'sv-preview', style: record.pendingCleanup ? S.badText : undefined },
+              record.pendingCleanup ? t('cleanupBadge') : ''), icon('down')),
+          h('div', { className: 'sv-fold-body' },
+            identityBlocked ? h('span', { style: S.label }, t('identitySave'))
+              : showIdentity && h(IdentityPanel, { alias: record.alias, syncIdentity, onBusy: setIdentityBusy, useKey }))),
+        site ? fold('settings', 'advanced',
+          [ftps && t(draft.siteInsecure ? 'siteInsecureBadge' : 'verifyCert'), draft.bindAddress].filter(Boolean).join(' · '),
+          field('bindAddress', 'bindAddress'),
+          ftps && field('caCert', 'siteCaCert', { placeholder: 'C:\\certs\\ca.pem', disabled: draft.siteInsecure }),
+          ftps && check('siteInsecure'))
+        : fold('settings', 'advanced', [draft.jump || t('connectDirect'), draft.shell || 'bash'].join(' · '),
+          h('div', { className: 'sv-pair' },
+            field('jump', 'jump', { disabled: authType === 'keyboard-interactive' && !draft.jump },
+              [['', t('connectDirect')], ...jumpOptions]),
+            field('bindAddress', 'bindAddress')),
+          field('shell', 'shell', { placeholder: 'bash', title: t('shellHint') }),
+          h('span', { style: S.hint }, t('defaultShell')),
+          h('div', { style: S.row }, check('strict', external), check('compression'))),
+        fold('edit', 'notesTags', [draft.description, draft.tags].filter(Boolean).join(' · '),
+          field('description', 'description'),
+          field('tags', 'tagList', { placeholder: t('tagsHint') }))))
     }
+
 
     // 互斥折叠，切换时保留未提交的表单内容。旧版浏览器不支持 name 时仍可独立展开。
     function vaultTool(symbol, title, { status, onToggle }, ...children) {
@@ -1659,96 +1707,125 @@ window.__ModuleLoader__.load({
         notice ? h('span', { style: S.okText }, notice) : null, failure)
     }
 
-    function IdentityPanel({ alias, reload }) {
+    // 只在展开时读取本地记录。远端操作要求明确点击，不能触发外层连接表单的提交。
+    function IdentityPanel({ alias, syncIdentity, onBusy, useKey }) {
       const t = useT()
       const [keys, setKeys] = useState(null)
-      const [busy, setBusy] = useState(false)
+      const [busy, setBusy] = useState(true)
       const [message, setMessage] = useState('')
       const [type, setType] = useState('ed25519')
       const [passphrase, setPassphrase] = useState('')
-      const [pair, setPair] = useState(null)
       const [managed, setManaged] = useState([])
-      const [oldFingerprint, setOld] = useState('')
+      const [selected, setSelected] = useState('')
+      const [old, setOld] = useState('')
       const [outcome, setOutcome] = useState('')
       const pending = managed.find((entry) => entry.pendingOldFingerprint)
-      const refreshKeys = async () => {
-        const result = await call('manageKey', { action: 'list', alias }, t)
-        if (!result.ok) { setMessage(result.error); return }
-        setManaged(result.value)
-        const cleanup = result.value.find((key) => key.pendingOldFingerprint)
-        if (cleanup) { setPair(cleanup); setOld(cleanup.pendingOldFingerprint) }
-        return !!cleanup
+      const pair = pending || managed.find((entry) => entry.fingerprint === selected)
+      const oldFingerprint = pending?.pendingOldFingerprint || old
+      const select = (fingerprint) => {
+        setSelected(fingerprint)
+        setOld('')
+        setPassphrase('')
+        setOutcome('')
+        setMessage('')
       }
-      const select = (key) => { setPair(key); setOld(''); setOutcome(''); setMessage('') }
+
+      useEffect(() => {
+        let active = true
+        Promise.all([call('identity', { action: 'known', alias }, t), call('manageKey', { action: 'list', alias }, t)])
+          .then(([known, list]) => {
+            if (!active) return
+            if (known.ok) setKeys(known.value)
+            if (list.ok) setManaged(list.value)
+            setMessage(known.error || list.error || '')
+            setBusy(false)
+          })
+        return () => { active = false }
+      }, [alias])
+
       const request = async (action, fingerprint) => {
         const rotate = action === 'rotate'
+        const refresh = rotate || action === 'dismiss'
         const prompt = rotate && pending ? 'cleanupPrompt' : action + 'Prompt'
-        if (fingerprint && !window.confirm([t(prompt), alias, fingerprint, ...(rotate || action === 'dismiss' ? [t('previousKey'), oldFingerprint] : [])].join('\n'))) return
+        if (fingerprint && !window.confirm([t(prompt), alias, fingerprint, ...(refresh ? [t('previousKey'), oldFingerprint] : [])].join('\n'))) return
         setBusy(true)
+        onBusy(true)
         setMessage('')
         setOutcome('')
-        const login = ['generate', 'deploy', 'rotate', 'revoke', 'dismiss'].includes(action)
-        const result = await call(login ? 'manageKey' : 'identity', {
-          action, alias, fingerprint, confirm: !!fingerprint, ...(rotate || action === 'dismiss' ? { oldFingerprint } : {}),
-          ...(login && !['revoke', 'dismiss'].includes(action) ? { type, passphrase } : {}),
-        }, t)
-        setBusy(false)
-        if (!result.ok) {
-          setMessage(result.error)
-          if (rotate && await refreshKeys()) await reload()
-        } else if (action === 'generate') { select(result.value); setManaged((items) => [...items, result.value]) }
-        else if (login) {
-          setPassphrase('')
-          if (rotate || action === 'dismiss') { setOld(''); await refreshKeys() }
-          setOutcome(t(action === 'dismiss' ? 'dismissed' : rotate ? 'rotated' : action === 'revoke' ? 'revoked' : 'verified'))
-          if (rotate || action === 'dismiss') await reload()
-        } else setKeys(result.value)
+        try {
+          const login = ['generate', 'deploy', 'rotate', 'revoke', 'dismiss'].includes(action)
+          const result = await call(login ? 'manageKey' : 'identity', {
+            action, alias, fingerprint, confirm: !!fingerprint, ...(refresh ? { oldFingerprint } : {}),
+            ...(login && !['revoke', 'dismiss'].includes(action) ? { type, passphrase } : {}),
+          }, t)
+          if (refresh) {
+            const list = await call('manageKey', { action: 'list', alias }, t)
+            if (list.ok) setManaged(list.value)
+            else setMessage(list.error)
+            await syncIdentity()
+          }
+          if (!result.ok) { setMessage(result.error); return }
+          if (!login) { setKeys(result.value); return }
+          if (action === 'generate') {
+            setManaged((items) => [...items, result.value])
+            setSelected(result.value.fingerprint)
+            return
+          }
+          if (action !== 'deploy') setPassphrase('')
+          setOld('')
+          setOutcome({ deploy: 'verified', rotate: 'rotated', revoke: 'revoked', dismiss: 'dismissed' }[action])
+        } finally {
+          setBusy(false)
+          onBusy(false)
+        }
       }
-      useEffect(() => {
-        request('known')
-        refreshKeys()
-      }, [alias])
-      const row = (entry, action) => h('div', { style: S.row, key: action + entry.fingerprint },
-        h('code', { style: { overflowWrap: 'anywhere' } }, entry.type + ' ' + entry.fingerprint),
-        entry.trusted ? h('span', { style: S.okText }, '✓')
-          : h('button', { style: S.miniButton, disabled: busy, onClick: () => request(action, entry.fingerprint) }, t(action)))
-      return h('div', { style: S.form },
-        h('div', { style: S.row }, h('strong', null, t('stored')),
-          h('button', { style: S.button, disabled: busy, onClick: () => request('scan') }, t('scan'))),
-        keys?.known.length === 0 ? h('span', { style: S.hint }, t('unknownKey')) : null,
+
+      const button = (text, onClick, disabled = false, style = S.button) =>
+        h('button', { type: 'button', style, disabled, onClick }, t(text))
+      const row = (entry, action) => h('div', { className: 'sv-bar sv-fingerprint', key: action + entry.fingerprint },
+        h('code', { className: 'sv-grow' }, entry.type + ' ' + entry.fingerprint),
+        entry.trusted ? h('span', { style: S.okText }, t('trusted'))
+          : button(action, () => request(action, entry.fingerprint), false, S.miniButton))
+      const option = (entry) => h('option', { key: entry.fingerprint, value: entry.fingerprint }, entry.fingerprint)
+      return h('fieldset', { disabled: busy, className: 'sv-identity', 'aria-label': t('identity') },
+        h('div', { style: S.label }, t('identityHint')),
+        h('div', { className: 'sv-bar' }, h('strong', { className: 'sv-grow' }, t('stored')),
+          button('scan', () => request('scan'))),
+        keys?.known.length === 0 && h('span', { style: S.label }, t('unknownKey')),
         keys?.known.map((entry) => row(entry, 'forget')),
-        keys?.scanned.length ? h('p', { style: S.hint }, t('verifyHint')) : null,
+        !!keys?.scanned.length && h('span', { style: S.label }, t('verifyHint')),
         keys?.scanned.map((entry) => row(entry, 'trust')),
-        h('details', pending ? { open: true } : null, h('summary', { style: { cursor: 'pointer' } }, t('keyPair')),
-          h('p', { style: pending ? S.badText : S.hint }, pending ? t('pendingKey') : t('keyHint')),
-          h('div', { style: S.row },
-            h('select', { style: S.button, value: type, onChange: (e) => setType(e.target.value) },
-              h('option', { value: 'ed25519' }, 'Ed25519'), h('option', { value: 'rsa' }, 'RSA 3072')),
-            h('input', { style: { ...S.input, flex: 1 }, type: 'password', autoComplete: 'new-password', placeholder: t('passphrase'),
-              value: passphrase, onChange: (e) => setPassphrase(e.target.value) }),
-            h('button', { style: S.button, disabled: busy || !!pending || !passphrase, onClick: () => request('generate') }, t('generate'))),
-          managed.length && !pending ? h('select', { style: S.input, disabled: busy, value: pair?.fingerprint ?? '',
-            onChange: (e) => { setPassphrase(''); select(managed.find((entry) => entry.fingerprint === e.target.value)) } },
-            h('option', { value: '' }, t('chooseKey')),
-            ...managed.map((entry) => h('option', { key: entry.fingerprint, value: entry.fingerprint }, entry.fingerprint))) : null,
-          pair ? h('div', null,
-            h('pre', { style: { ...S.pre, overflowWrap: 'anywhere' } }, [pair.privateKeyPath, pair.fingerprint, pair.publicKey].join('\n')),
-            pending ? h('div', { style: S.row },
-              h('code', { style: { overflowWrap: 'anywhere' } }, t('previousKey') + ' ' + oldFingerprint),
-              h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('rotate', pair.fingerprint) }, t('retryRotation')),
-              h('button', { style: S.button, disabled: busy, onClick: () => request('dismiss', pair.fingerprint) }, t('dismiss')))
-            : h('div', { style: S.row },
-              h('button', { style: S.button, disabled: busy || !passphrase, onClick: () => request('deploy', pair.fingerprint) }, t('deploy')),
-              h('button', { style: { ...S.button, ...S.danger }, disabled: busy, onClick: () => request('revoke', pair.fingerprint) }, t('revoke'))),
-            !pending && managed.length > 1 ? h('div', { style: S.row },
-              h('select', { style: { ...S.input, flex: 1 }, value: oldFingerprint, disabled: busy, onChange: (e) => setOld(e.target.value) },
-                h('option', { value: '' }, t('previousKey')),
-                ...managed.filter((entry) => entry.fingerprint !== pair.fingerprint).map((entry) =>
-                  h('option', { key: entry.fingerprint, value: entry.fingerprint }, entry.fingerprint))),
-              h('button', { style: S.button, disabled: busy || !passphrase || !oldFingerprint, onClick: () => request('rotate', pair.fingerprint) }, t('rotate'))) : null,
-            outcome ? h('span', { style: S.okText }, outcome) : null) : null),
-        busy ? h('span', { style: S.hint }, t('running')) : null,
-        message ? h('div', { style: S.error }, message) : null)
+        h('div', { className: 'sv-key-head' }, h('strong', null, t('loginKeys'))),
+        pending ? h('span', { style: S.badText }, t('pendingKey'))
+          : !!managed.length && h('select', { style: S.input, 'aria-label': t('chooseKey'), value: selected,
+            onChange: (e) => select(e.target.value) },
+            h('option', { value: '' }, t('keyPair')), ...managed.map(option)),
+        pair ? h('pre', { style: S.pre }, [pair.privateKeyPath, pair.fingerprint, pair.publicKey].join('\n'))
+          : h('span', { style: S.label }, t('keyHint')),
+        h('div', { style: S.row },
+          !pair && h('select', { style: S.button, 'aria-label': t('keyType'), value: type, onChange: (e) => setType(e.target.value) },
+            h('option', { value: 'ed25519' }, 'Ed25519'), h('option', { value: 'rsa' }, 'RSA 3072')),
+          h('input', { style: { ...S.input, flex: '1 1 120px', minWidth: 0 }, type: 'password', autoComplete: 'new-password',
+            placeholder: t('keySecret'), 'aria-label': t('keySecret'), value: passphrase,
+            onKeyDown: (e) => { if (e.key === 'Enter') e.preventDefault() },
+            onChange: (e) => { setPassphrase(e.target.value); setOutcome('') } }),
+          !pair && button('generate', () => request('generate'), !passphrase),
+          pair && !pending && button('deploy', () => request('deploy', pair.fingerprint), !passphrase),
+          pair && !pending && button('revoke', () => request('revoke', pair.fingerprint), false, { ...S.button, ...S.danger })),
+        pending ? h('div', { style: S.row },
+          h('code', { style: { overflowWrap: 'anywhere' } }, t('previousKey') + ' ' + oldFingerprint),
+          button('retryRotation', () => request('rotate', pair.fingerprint), !passphrase),
+          button('dismiss', () => request('dismiss', pair.fingerprint)))
+        : pair && managed.length > 1 && h('div', { style: S.row },
+          h('select', { style: { ...S.input, flex: '1 1 150px' }, value: old, 'aria-label': t('previousKey'), onChange: (e) => setOld(e.target.value) },
+            h('option', { value: '' }, t('previousKey')),
+            ...managed.filter((entry) => entry !== pair).map(option)),
+          button('rotate', () => request('rotate', pair.fingerprint), !passphrase || !old)),
+        outcome && h('div', { style: S.row, role: 'status' },
+          h('span', { style: S.okText }, t(outcome)),
+          outcome === 'verified' && button('useKey', () => useKey(pair.privateKeyPath, passphrase))),
+        busy && h('span', { style: S.label, role: 'status' }, t('running')),
+        message && h('div', { style: S.error, role: 'alert' }, message))
     }
 
     function SshVaultSettings() {
@@ -1761,11 +1838,24 @@ window.__ModuleLoader__.load({
         status: 'loading', hosts: [], sites: [], error: '', keyMode: '', vaultDir: '', version: '', vmControl: null,
       })
       const [form, setForm] = useState(null)
+      const origin = useRef(null)
+      const addButton = useRef(null)
+      const addSiteButton = useRef(null)
+      const openEditor = (record, button, site = false) => {
+        origin.current = { button, site }
+        setForm({ record, site })
+      }
+      useEffect(() => {
+        if (form || !origin.current) return
+        const { button, site } = origin.current
+        const target = button.isConnected ? button : (site ? addSiteButton : addButton).current
+        origin.current = null
+        target?.focus({ preventScroll: true })
+        target?.scrollIntoView({ block: 'nearest' })
+      }, [form])
       const [query, setQuery] = useState('')
-      const [identity, setIdentity] = useState(null)
       const [tests, setTests] = useState({})
-      /** 站点分区的表单与测试结果，与主机那一套完全分开。 */
-      const [siteForm, setSiteForm] = useState(null)
+      /** 站点和主机可以同名，测试结果分开存。 */
       const [siteTests, setSiteTests] = useState({})
       /** 「重新检查」按钮的进行中状态。 */
       const [vmCheck, setVmCheck] = useState({ busy: false, error: '' })
@@ -1792,8 +1882,6 @@ window.__ModuleLoader__.load({
         if (result.ok) {
           if (result.value.locked) {
             setForm(null)
-            setSiteForm(null)
-            setIdentity(null)
             setTests({})
             setSiteTests({})
             setHealth({})
@@ -1826,6 +1914,7 @@ window.__ModuleLoader__.load({
             version: result.value.version ?? '',
             vmControl: result.value.vmControl ?? null,
           })
+          return result.value
         } else {
           setState({
             status: 'ready', hosts: [], sites: [], error: result.error, keyMode: '', vaultDir: '', version: '', vmControl: null,
@@ -1999,8 +2088,8 @@ window.__ModuleLoader__.load({
           'aria-expanded': !!manage, onClick: () => setManage(manage ? null : 'systemInfo') }, icon('settings')),
         h('button', {
           className: 'sv-btn sv-add', 'data-variant': 'primary', style: S.primary,
-          title: t('add'), 'aria-label': t('add'), 'aria-expanded': form?.mode === 'new',
-          onClick: () => { setManage(null); setForm(form?.mode === 'new' ? null : { mode: 'new', record: null }) },
+          ref: addButton, title: t('add'), 'aria-label': t('add'), disabled: !ready || !!state.error,
+          onClick: (event) => openEditor(null, event.currentTarget),
         }, icon('plus'), h('span', { className: 'sv-label' }, t('add'))))
 
       const protection = state.keyMode === 'dpapi' ? 'DPAPI'
@@ -2056,46 +2145,34 @@ window.__ModuleLoader__.load({
           h('button', { style: S.button, disabled: checking || batchBusy || !targets.length, onClick: testSelected },
             batchBusy ? t('testing') : t('testSelected'))))
 
-      // 「添加」的表单出现在顶部；「编辑」的表单在**对应卡片下方**就地展开——
-      // 表单原先渲染在列表之前，点编辑时会把视线和滚动位置一起拉到页面顶端。
-      const formHandlers = {
-        onDone: async () => {
-          setForm(null)
-          setIdentity(null)
-          // aliasKey changes after save. Let the automatic pass honor manualProbe.
-          await load()
-        },
-        onCancel: () => setForm(null),
-      }
-      const isEditing = (host) => form !== null && form.mode === 'edit' && form.record !== null && form.record.alias === host.alias
-
-      const isSiteEditing = (site) => siteForm !== null && siteForm.mode === 'edit'
-        && siteForm.record !== null && siteForm.record.alias === site.alias
-
-      const siteFormHandlers = {
-        onDone: async () => {
-          setSiteForm(null)
-          await load()
-        },
-        onCancel: () => setSiteForm(null),
+      const saved = async (alias) => {
+        const clearTest = form.site ? setSiteTests : setTests
+        clearTest((current) => {
+          const next = { ...current }
+          delete next[alias]
+          if (form.record) delete next[form.record.alias]
+          return next
+        })
+        // 更新列表后由 aliasKey 触发体检，仍然跳过仅手动测试的主机。
+        await load()
+        setForm(null)
       }
 
       const sitesSection = h('section', { key: 'sites-section', style: S.section, 'aria-label': t('sitesTitle') },
         h('div', { style: S.sectionHead },
           h('h4', { style: S.sectionTitle, title: t('sitesIntro') }, t('sitesTitle')),
-          h('button', { style: S.button, 'aria-expanded': siteForm?.mode === 'new',
-            onClick: () => setSiteForm(siteForm?.mode === 'new' ? null : { mode: 'new', record: null }) },
+          h('button', { ref: addSiteButton, style: S.button, disabled: !ready || !!state.error,
+            onClick: (event) => openEditor(null, event.currentTarget, true) },
             icon('plus'), t('addSite'))),
-        siteForm?.mode === 'new' ? h(SiteForm, { key: 'new-site-form', record: null, ...siteFormHandlers }) : null,
-        ready && !state.error && !state.sites.length && !siteForm
+        ready && !state.error && !state.sites.length
           ? h('div', { style: S.label }, t('sitesEmpty')) : null,
         state.sites.length ? h('div', { className: 'sv-list' }, state.sites.map((site) =>
           h(ConnectionRow, {
-            key: site.alias, site, test: siteTests[site.alias], editing: isSiteEditing(site),
+            key: site.alias, site, test: siteTests[site.alias],
             onTest: () => runSiteTest(site.alias),
-            onEdit: () => setSiteForm(isSiteEditing(site) ? null : { mode: 'edit', record: site }),
+            onEdit: (button) => openEditor(site, button, true),
             onRemove: () => removeSite(site.alias),
-          }, isSiteEditing(site) ? h(SiteForm, { record: site, ...siteFormHandlers }) : null))) : null)
+          }))) : null)
 
       const management = h('div', { className: 'sv-panels', hidden: !manage },
         h('div', { style: S.row },
@@ -2116,37 +2193,36 @@ window.__ModuleLoader__.load({
 
       const hostList = filtered.length ? h('div', { className: 'sv-list' }, filtered.map((host) =>
         h(ConnectionRow, {
-          key: host.alias, host, health: health[host.alias], test: tests[host.alias], editing: isEditing(host),
+          key: host.alias, host, health: health[host.alias], test: tests[host.alias],
           choice: selected ? {
             checked: targets.includes(host.alias), disabled: batchBusy || !!host.manualProbe,
             onChange: () => setSelected(targets.includes(host.alias)
               ? targets.filter((alias) => alias !== host.alias) : [...targets, host.alias]),
           } : null,
           onTest: () => runTest(host.alias),
-          onEdit: () => setForm(isEditing(host) ? null : { mode: 'edit', record: host }),
+          onEdit: (button) => openEditor(host, button),
           onRemove: () => removeHost(host.alias),
-          actions: [
-            h('button', { key: 'identity', className: 'sv-btn', 'aria-pressed': identity === host.alias,
-              onClick: () => setIdentity(identity === host.alias ? null : host.alias) }, icon('key'), t('identity')),
-            ...(state.terminal ? [false, true].map((interactiveAuth) =>
-              h('button', { key: String(interactiveAuth), className: 'sv-btn', onClick: () => openTerminal(host.alias, interactiveAuth) },
-                icon('ssh'), t(interactiveAuth ? 'interactiveAuth' : 'openTerminal'))) : []),
-          ],
-          panel: identity === host.alias ? h(IdentityPanel, { key: host.alias, alias: host.alias, reload: load }) : null,
-        }, isEditing(host) ? h(HostForm, { record: host, ...formHandlers }) : null))) : null
+          actions: state.terminal && [false, true].map((interactiveAuth) =>
+            h('button', { key: String(interactiveAuth), className: 'sv-btn', onClick: () => openTerminal(host.alias, interactiveAuth) },
+              icon('ssh'), t(interactiveAuth ? 'interactiveAuth' : 'openTerminal'))),
+        }))) : null
 
+      // 编辑期间保留列表和筛选，但不显示它们，也不让 Tab 进入。
+      const entries = form?.site ? state.sites : state.hosts
       return h('div', { className: SCOPE, style: S.page },
         h('style', { key: 'scope-style' }, CSS),
-        header,
-        management,
-        form?.mode === 'new' ? h(HostForm, { key: 'new-form', record: null, ...formHandlers }) : null,
-        toolbar,
-        state.hosts.length && !filtered.length ? h('span', { style: S.label }, t('noMatches')) : null,
-        state.error.length > 0 ? h('div', { role: 'alert', style: S.error }, state.error) : null,
-        state.status === 'loading' ? h('div', { style: S.label }, t('loading'))
-          : !state.hosts.length && !form && !state.error ? h('div', { style: S.label }, t('empty')) : hostList,
-        sitesSection,
-        footer)
+        form && h(ConnectionEditor, {
+          record: form.record && (entries.find((entry) => entry.alias === form.record.alias) ?? form.record),
+          site: form.site, entries, health: form.record && health[form.record.alias],
+          reload: load, onDone: saved, onCancel: () => setForm(null),
+        }),
+        h('div', { className: 'sv-browse', hidden: !!form },
+          header, management, toolbar,
+          state.hosts.length && !filtered.length ? h('span', { style: S.label }, t('noMatches')) : null,
+          state.error.length > 0 ? h('div', { role: 'alert', style: S.error }, state.error) : null,
+          state.status === 'loading' ? h('div', { style: S.label }, t('loading'))
+            : !state.hosts.length && !state.error ? h('div', { style: S.label }, t('empty')) : hostList,
+          sitesSection, footer))
     }
 
     // —— SSH 工具的对话内终端视图 ——

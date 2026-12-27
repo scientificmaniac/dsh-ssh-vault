@@ -6,6 +6,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.10.0] - 2026-12-27
+
+### Changed
+
+- **Dedicated connection edit page**: hosts and FTP / FTPS / SFTP sites now share one dedicated edit form. The connection list (with its search and filters) is hidden while editing and restored unchanged afterwards. Alias, address and port are grouped together; sign-in authentication is chosen from a single dropdown that shows only the fields for the selected method (password, private key, SSH Agent, keyboard-interactive / OTP, FIDO2 / SSH Agent, GSSAPI / Kerberos). A saved password stays in place unless **Change password** is selected. Advanced settings (jump host, bind address, shell, strict host key policy, compression; CA certificate path and skip certificate verification for FTPS) and Notes and tags are collapsed by default with a summary. Save and Cancel stay at the top, Esc cancels with an unsaved-changes confirmation, validation errors are shown inline, and a failed reveal can be retried or cancelled.
+- **Fingerprints and keys inside the host edit form**: the host's fingerprints and key management moved from the card's More actions menu into a collapsible **Fingerprints and keys** section of the edit form, loaded only when expanded. Remote actions still take effect immediately and a hint is shown when connection or authentication fields have unsaved changes, so the connection is saved before managing keys. After key rotation or dismissing a pending cleanup, the form reloads the saved private key path; **Use for sign-in** fills the key authentication fields with the verified key so saving switches the host to it.
+- **Sites share the edit form**: adding or editing an FTP, FTPS or SFTP site opens the same dedicated page. The protocol list offers FTP (cleartext), FTPS (explicit TLS), FTPS (implicit TLS) and SFTP. Switching protocol moves a blank or default port to the new protocol's default while preserving a custom port. FTP and FTPS sites remain password-only; SFTP sites can use password, private key (including whole-file upload) or SSH Agent.
+
+### Fixed
+
+- **Cancelling "skip certificate verification" for FTPS**: `saveSite` now treats `insecure` as tri-state. Explicit `true` enables it, explicit `false` removes the stored flag (previously the old `insecure: true` survived because it was spread from the existing record), and an omitted value keeps the previous setting. Non-FTPS protocols still clear `ftpsMode`, `insecure` and `caCert`.
+- **Key rotation no longer leaves stale key paths in the editor**: after rotation or dismissing a pending cleanup, the edit form refreshes the saved private key path from the reloaded host so saving cannot overwrite the new key with the old one.
+
+### Verification
+
+- **Host-free regression**: on 2026-12-27, `npm test` passed **18 groups, 1,056 checks, 0 failures**, exit code 0 on the local Windows 10 host as `dsh-ssh-vault@2.10.0`. `client-render` contributes 60 checks (shared edit form, site protocol / port / certificate echo, identity fold collapsed by default with the panel inside the form, six authentication options, saved-password behavior, strict host key rule for external authentication), `client-smoke` 56 checks, and `vault-api` 97 checks including re-enabling and cancelling FTPS `insecure`.
+- **Scope**: no new real-target SSH / FTP runs and no desktop GUI click-through were performed for this release; UI behavior was verified with the render and static test harness on simulated data. Earlier real-target evidence for 2.9.0 remains as recorded under that release.
+
 ## [2.9.0] - 2026-12-27
 
 ### Fixed

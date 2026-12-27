@@ -60,7 +60,10 @@ function fakeReact(translate) {
     createElement,
     createContext,
     useContext: () => (key, vars) => (translate === undefined ? key : translate(key, vars)),
-    useState: (initial) => [stateQueue.length ? stateQueue.shift() : typeof initial === 'function' ? initial() : initial, () => {}],
+    useState: (initial) => {
+      const next = stateQueue.length ? stateQueue.shift() : undefined
+      return [next === undefined ? (typeof initial === 'function' ? initial() : initial) : next, () => {}]
+    },
     useEffect: () => {},
     useCallback: (fn) => fn,
     useMemo: (fn) => fn(),
@@ -213,7 +216,7 @@ const host = { alias: 'db', host: 'db.***', username: 'a**', authType: 'agent', 
   shell: 'bash', jump: 'gateway', hostKeyPolicy: 'strict', compression: true }
 const ready = { status: 'ready', hosts: [host], sites: [], error: '', keyMode: 'passphrase', terminal: true,
   version: '2.9.0', vaultDir: 'D:/demo/ssh-vault', vmControl: { state: 'ready', version: '1.4.0' } }
-stateQueue = [ready, { mode: 'edit', record: host }, 'lab', 'db']
+stateQueue = [ready, null, 'lab', 'db']
 const loaded = Settings({})
 const nested = (tree, name) => {
   const node = findAll(tree, (item) => item.type?.name === name)[0]
@@ -238,7 +241,7 @@ check('主机保留测试，默认隐藏操作和详情', !!findButton(collapsed
   && !findButton(nested(collapsed, 'ConnectionMenu'), '删除'))
 stateQueue = [true]
 const menu = nested(collapsed, 'ConnectionMenu')
-check('更多菜单提供编辑、删除和密钥管理', !!findButton(menu, '取消') && !!findButton(menu, '删除') && !!findButton(menu, '指纹与密钥'))
+check('更多菜单提供编辑和删除，指纹与密钥已移入编辑页', !!findButton(menu, '编辑') && !!findButton(menu, '删除') && !findButton(menu, '指纹与密钥'))
 const logo = findAll(collapsed, (node) => node.type?.name === 'ConnectionIcon')[0]
 const ubuntu = logo.type({ host: { ...host, alias: 'windows' }, health: { status: 'ok', detail: 'os: PRETTY_NAME="Ubuntu 24.04 LTS"' } })
 check('系统图标优先识别已有体检结果', findAll(ubuntu, (node) => node.type === 'circle' && node.props.fill === '#e85420').length === 1)
@@ -248,11 +251,61 @@ const row = nested(loaded, 'ConnectionRow')
 check('主机卡片显示跳板和搜索', textsOf(row).includes('gateway') && findAll(loaded, (item) => item.props.type === 'search').length === 1)
 check('启用本地终端时显示按钮', !!findButton(menu, '打开交互终端'))
 check('启用本地终端时允许在控制台输入验证码', !!findButton(menu, '手动验证（OTP）'))
-const edit = nested(loaded, 'HostForm')
-check('SSH Agent 单选框可回显', findAll(edit, (item) => item.props.type === 'radio' && item.props.checked).length === 1 && textsOf(edit).includes('SSH Agent'))
+const browse = (tree) => findAll(tree, (item) => item.props.className === 'sv-browse')[0]
+const named = (tree, name) => findAll(tree, (item) => item.props.name === name)[0]
+const editorFor = (record, ...response) => {
+  // 列表里同别名的那条记录才是编辑器回显的来源，所以要让 hosts 带上被测记录。
+  stateQueue = [record ? { ...ready, hosts: [record] } : ready, { record }]
+  const tree = Settings({})
+  if (!browse(tree).props.hidden) throw new Error('Editor must hide the list')
+  stateQueue = response
+  return nested(tree, 'ConnectionEditor')
+}
+const address = { host: 'demo.example', port: 2222, username: 'demo' }
+check('等待真实地址时不能提交脱敏数据', !findAll(editorFor(host), (item) => item.type?.name === 'ConnectionForm').length)
+const failed = editorFor(host, 0, null, 'offline')
+check('读取失败可重试或取消', textsOf(failed).includes('offline') && !!findButton(failed, '重试') && !!findButton(failed, '取消'))
+const edit = nested(editorFor(host, 0, address), 'ConnectionForm')
+check('编辑使用真实地址和端口', named(edit, 'host').props.value === address.host && named(edit, 'port').props.value === '2222'
+  && named(edit, 'username').props.value === address.username)
+check('认证下拉框包含六种方式并回显 SSH Agent', named(edit, 'authType').props.value === 'agent'
+  && findAll(named(edit, 'authType'), (item) => item.type === 'option').length === 6)
 check('agent 表单不包含密码输入框', findAll(edit, (item) => item.props.type === 'password').length === 0)
 check('严格检查和压缩正确回显', findAll(edit, (item) => item.props.type === 'checkbox' && item.props.checked).length === 2)
-const panel = nested(row, 'IdentityPanel')
+const folds = findAll(edit, (item) => item.type === 'details')
+check('指纹与密钥、高级设置和备注默认收起，高级与备注显示摘要', folds.length === 3 && folds.every((item) => !item.props.open)
+  && textsOf(folds[0]).includes('指纹与密钥') && textsOf(folds[1]).includes('gateway · bash') && textsOf(folds[2]).includes('lab'))
+const passwordEdit = nested(editorFor({ ...host, authType: 'password', hasPassword: true }, 0, address), 'ConnectionForm')
+check('已保存密码需主动更换', !named(passwordEdit, 'password') && !!findButton(passwordEdit, '更换密码'))
+const add = nested(editorFor(null), 'ConnectionForm')
+check('新增默认口令认证，端口 22', named(add, 'password')?.props.type === 'password' && named(add, 'port').props.value === '22')
+const keyEdit = nested(editorFor({ ...host, authType: 'key', privateKeyPath: '/id_ed25519' }, 0, address), 'ConnectionForm')
+check('编辑已有私钥时仅展示路径模式', named(keyEdit, 'keyPath').props.value === '/id_ed25519' && !named(keyEdit, 'keyFile'))
+const otp = nested(editorFor({ ...host, authType: 'keyboard-interactive', hostKeyPolicy: 'accept-new' }, 0, address), 'ConnectionForm')
+check('OTP 强制严格指纹校验', findAll(otp, (item) => item.props.type === 'checkbox' && item.props.checked && item.props.disabled).length === 1)
+const site = { alias: 'files', host: 'files.***', username: 'd***', authType: 'password', hasPassword: true,
+  protocol: 'ftps', ftpsMode: 'implicit', port: 990, insecure: true, caCert: 'C:\\certs\\ca.pem', tags: [] }
+stateQueue = [ready, { record: site, site: true }]
+const siteTree = Settings({})
+if (!browse(siteTree).props.hidden) throw new Error('Site editor must hide the list')
+stateQueue = [0, { host: 'files.example.com', port: 990, username: 'deploy' }]
+const siteEdit = nested(nested(siteTree, 'ConnectionEditor'), 'ConnectionForm')
+check('站点编辑使用独立表单并回显协议、端口和证书选项', named(siteEdit, 'protocol').props.value === 'ftps-implicit'
+  && named(siteEdit, 'port').props.value === '990' && named(siteEdit, 'host').props.value === 'files.example.com'
+  && findAll(named(siteEdit, 'protocol'), (item) => item.type === 'option').length === 4
+  && findAll(siteEdit, (item) => item.props.type === 'checkbox' && item.props.checked).length === 1
+  && textsOf(siteEdit).includes('不校验证书'))
+check('站点编辑不渲染 SSH 专属的指纹与密钥区', !findAll(siteEdit, (item) => item.type === 'details' && textsOf(item).includes('指纹与密钥')).length)
+const init = {
+  alias: 'db', host: 'demo.example', port: '2222', username: 'demo', authType: 'agent',
+  password: '', passphrase: '', keyPath: '', certificatePath: '', keySource: 'upload', keyFile: null,
+  uploadPassphrase: '', uploadCertificatePath: '', jump: 'gateway', shell: 'bash', strict: true,
+  compression: true, bindAddress: '', description: '', tags: 'lab',
+}
+const identityTree = editorFor(host, 0, address)
+stateQueue = [init, init, false, {}, false, false, false, false, true]
+const identityForm = nested(identityTree, 'ConnectionForm')
+const panel = nested(identityForm, 'IdentityPanel')
 check('指纹与密钥面板', !!findButton(panel, '读取远端指纹') && !!findButton(panel, '生成密钥对'))
 const controls = nested(loaded, 'VaultControls')
 const config = findAll(controls, (node) => node.props.className === 'sv-config')[0]
@@ -274,7 +327,7 @@ check('修改主口令要求现有口令和两次输入', !!findButton(controls,
 const rows = (tree) => findAll(tree, (item) => item.type?.name === 'ConnectionRow')
 const mixed = { ...ready, sites: [{ ...host, alias: 'files', protocol: 'sftp' }] }
 stateQueue = [mixed]
-const blocks = Settings({}).props.children.filter(Boolean)
+const blocks = browse(Settings({})).props.children.filter(Boolean)
 const ftp = blocks.findIndex((item) => item.type === 'section' && item.props['aria-label'] === 'FTP 站点')
 check('FTP 站点紧跟最后一台主机，位于项目链接之前', ftp > 0 && !blocks[ftp].props.hidden
   && rows(blocks[ftp - 1]).at(-1)?.props.host?.alias === 'db' && rows(blocks[ftp])[0]?.props.site?.alias === 'files'
@@ -309,18 +362,18 @@ stateQueue = [{ id: 'old', text: 'stale preview' }]
 const final = terminal({ callId: 'call-123', block: { kind: 'tool', call: { name: 'ssh_run', argsRaw: '{}' }, content: [{ type: 'text', text: 'final output' }] } })
 check('结束后切换到最终输出', textsOf(final).includes('final output') && !textsOf(final).includes('stale preview'))
 
-// —— 静态结构检查：SiteForm 里的字段与文案键真的存在 ——
+// —— 静态结构检查：ConnectionForm 里的字段与文案键真的存在 ——
 //
-// 组件是闭包，外部拿不到 SiteForm 的引用；从源码里检查它引用的每个 t('…') 键
+// 组件是闭包，外部拿不到 ConnectionForm 的引用；从源码里检查它引用的每个 t('…') 键
 // 都在字典里，这比渲染一个需要大量状态注入的表单更直接。
-const siteFormSource = SOURCE.slice(SOURCE.indexOf('function SiteForm'), SOURCE.indexOf('function DiagnosticsCard'))
-check('找到 SiteForm 源码', siteFormSource.length > 2000, String(siteFormSource.length))
-const usedKeys = [...siteFormSource.matchAll(/\bt\('([A-Za-z][\w]*)'\)/g)].map((match) => match[1])
+const formSource = SOURCE.slice(SOURCE.indexOf('function ConnectionForm'), SOURCE.indexOf('function DiagnosticsCard'))
+check('找到 ConnectionForm 源码', formSource.length > 2000, String(formSource.length))
+const usedKeys = [...formSource.matchAll(/\bt\('([A-Za-z][\w]*)'\)/g)].map((match) => match[1])
 const uniqueKeys = [...new Set(usedKeys)]
 const missing = uniqueKeys.filter((key) => typeof localeState.namespace?.zh?.[key] !== 'string')
-check('SiteForm 引用的文案键都在字典里', missing.length === 0, `缺: ${missing.join(', ')}`)
-check('SiteForm 覆盖了协议与端口', uniqueKeys.includes('siteProtocol') && uniqueKeys.includes('sitePort'))
-check('SiteForm 覆盖了证书选项', uniqueKeys.includes('siteInsecure') && uniqueKeys.includes('siteCaCert'))
+check('ConnectionForm 引用的文案键都在字典里', missing.length === 0, `缺: ${missing.join(', ')}`)
+check('ConnectionForm 覆盖了协议、端口与证书选项', ['siteProtocol', 'port', 'siteInsecure', 'siteCaCert']
+  .every((key) => formSource.includes(`'${key}'`)))
 
 // 站点分区同理：它引用的键也必须都有。
 const sectionSource = SOURCE.slice(SOURCE.indexOf('const sitesSection'), SOURCE.indexOf('const openTerminal ='))

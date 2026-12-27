@@ -560,6 +560,16 @@ await removeVaultDir()
   check('改回 ftp 清掉 insecure', vault.sites.secure?.insecure === undefined, String(vault.sites.secure?.insecure))
   check('改回 ftp 沿用已存口令', vault.sites.secure?.auth?.password === 'p', String(vault.sites.secure?.auth?.password))
 
+  // 保持 FTPS 但取消「跳过证书校验」：旧的 insecure:true 必须被显式清掉
+  await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'secure', host: '192.0.2.77', username: 'u', protocol: 'ftps', ftpsMode: 'implicit', password: '', insecure: true,
+  })
+  check('FTPS 可重新开启跳过校验', vault.sites.secure?.insecure === true, String(vault.sites.secure?.insecure))
+  await invoke(handler, `${API_PREFIX}/saveSite`, {
+    alias: 'secure', host: '192.0.2.77', username: 'u', protocol: 'ftps', ftpsMode: 'implicit', password: '', insecure: false,
+  })
+  check('取消跳过证书校验后清掉 insecure', vault.sites.secure?.insecure === undefined, String(vault.sites.secure?.insecure))
+
   // 校验：非法协议 / 非法 FTPS 模式 / 端口越界
   const badProtocol = await invoke(handler, `${API_PREFIX}/saveSite`, {
     alias: 'x', host: 'h', username: 'u', protocol: 'gopher', password: 'p',

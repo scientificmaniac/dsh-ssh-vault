@@ -9,8 +9,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.9.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-1%2C251%20checks-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.10.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/test-1%2C056%20checks-brightgreen.svg)](test)
 
 </div>
 
@@ -233,11 +233,11 @@ config:
 
 ### Managing login keys on POSIX hosts
 
-Select or generate a key under host identity settings. Starting with this version, generated keys remain associated with the account after restart and in full backups. Changing the host address, port, user or jump removes this association. Earlier keys can still be used by path.
+Open **Edit** on a host and expand **Fingerprints and keys** to select or generate a key. Starting with this version, generated keys remain associated with the account after restart and in full backups. Changing the host address, port, user or jump removes this association. Earlier keys can still be used by path.
 
 For rotation, select the new key, enter its passphrase and select the old fingerprint. The plugin deploys and verifies the new key before removing the exact old entry over the new connection. It updates active key credentials first and preserves password logins. If verification fails, the old key remains authorized and the new public key may already be installed. Standalone revocation requires working password authentication. Only unique, unmodified plugin entries can be removed. Local private keys are retained.
 
-If cleanup is interrupted after the switch, reopen the key panel, enter the new passphrase and select **Verify again and finish cleanup**. The plugin logs in again and checks both entries. An absent old key is accepted on retry only if the replacement entry is unique and intact. After an interrupted switch in an earlier version, select the same pair again. **Dismiss reminder** only clears local state. Check remote access first. Dismissing does not roll back credentials or revoke keys.
+If cleanup is interrupted after the switch, reopen the host's edit form, expand **Fingerprints and keys**, enter the new passphrase and select **Verify again and finish cleanup**. The plugin logs in again and checks both entries. An absent old key is accepted on retry only if the replacement entry is unique and intact. After an interrupted switch in an earlier version, select the same pair again. **Dismiss reminder** only clears local state. Check remote access first. Dismissing does not roll back credentials or revoke keys.
 
 Key management supports POSIX targets and only vault keys generated and registered in this version. The 2026-12-26 release checks used an isolated vault and exercised deployment, rotation, interrupted cleanup, retry and revocation against a real CentOS test server's `authorized_keys`; the original file was restored and checked afterwards. Keep an independent working backup login before the first rotation or revocation. **Dismiss reminder** does not revoke keys, and revocation removes server authorization without erasing the local private key.
 
@@ -286,21 +286,22 @@ Settings → SSH Connections has its own terminal navigation icon and keeps dire
 
 - **Host overview and lookup**: the header shows the total host count and how many are currently reachable. Refresh manually, search by text, or filter by status, authentication method or tag. Multi-select enables batch testing for hosts in the current list that are eligible for automatic health checks; hosts reserved for manual verification (OTP) are not selected.
 - **Connection cards**: hosts and sites share the card layout. Hosts show Windows, CentOS, Ubuntu, Debian, Rocky or Kali icons from existing health details or OS hints in the alias, tags or description, with a generic terminal icon for unknown systems. The status dot reflects reachability and shows detail on hover; pressing "Test connection" also updates it.
-- **Common actions and the more menu**: Add creates a host, and editing can rename the alias with its credentials moving along. Tests and common actions stay visible; fingerprints and keys, the interactive terminal, manual verification (OTP) and deletion live in the keyboard-dismissable more menu. Deletion still requires confirmation.
-- **FTP sites** appear below the last SSH host. Add, edit, test or remove FTP, FTPS and SFTP sites here. Host search and filters leave this list unchanged. Saving still warns about cleartext FTP or disabled certificate verification.
+- **Add and edit connections** in a dedicated form. Choose Add connection or select Edit from a host’s More actions menu. Enter the connection and sign-in details, then expand Fingerprints and keys (for saved hosts), Advanced settings or Notes and tags as needed. The stored password stays in place unless you choose Change password. Renaming a host moves its credentials with it. Saving or cancelling returns to the same search and filters. Esc cancels the edit and asks before discarding changes.
+- **Host actions** include a visible test button on each row. The More actions menu also provides the interactive terminal, manual verification (OTP) and deletion. Fingerprints and keys open from the host edit form. Deletion requires confirmation.
+- **FTP sites** appear below the last SSH host. Add, edit, test or remove FTP, FTPS and SFTP sites here. Adding or editing a site opens the same dedicated form as hosts, with the connection list hidden while you edit. Host search and filters leave this list unchanged. Saving still warns about cleartext FTP or disabled certificate verification.
 - **Management panels** open from the gear button. System information shows the plugin version, vault protection mode and directory. You can open the directory and recheck VM compatibility here. Vault management places Import and Export side by side for SSH config. Expand the backup, audit or error log row as needed.
 - **Authentication and keys**: password, private key and SSH Agent are supported. Keys can be generated or uploaded whole and are written into the vault with permissions tightened, with public-key deployment, rotation and revocation available on supported POSIX hosts.
 - **Locked and narrow layouts**: locking keeps the unlock controls and project links but hides hosts, sites and the vault directory. Toolbars, cards and forms reflow in a narrow sidebar.
 
-The site form shows fields per protocol rather than dumping all of them together:
+The shared edit form shows site fields per protocol rather than dumping all of them together:
 
 | Selection | Fields that appear |
 | --- | --- |
 | Protocol `ftp` | alias, address, port, account, password, remote root, note, tags |
-| Protocol `ftps` | the above plus FTPS mode (explicit / implicit), CA certificate path, skip certificate verification |
-| Protocol `sftp` | the above plus key authentication (the key can be uploaded whole) and its passphrase / SSH Agent |
+| Protocol `ftps` (explicit TLS, or implicit TLS on port 990) | the above plus CA certificate path and skip certificate verification under Advanced settings |
+| Protocol `sftp` | the above plus sign-in method: password, private key (optionally uploaded whole) or SSH Agent |
 
-Leave the port blank and the protocol default applies (ftp 21, explicit FTPS 21, implicit FTPS 990, sftp 22). Switching protocol clears the port so it is recomputed — otherwise a site moved from `ftp:21` to implicit FTPS would stay on 21, where the handshake must fail while the error only says "TLS failed".
+Leave the port blank and the protocol default applies (ftp 21, explicit FTPS 21, implicit FTPS 990, sftp 22). Switching protocol updates a default port to the new protocol's default while keeping a custom port — otherwise a site moved from `ftp:21` to implicit FTPS would stay on 21, where the handshake must fail while the error only says "TLS failed".
 
 **Site cards are not health-checked automatically.** Host cards each probe once as they appear; a site is contacted **only when you press "Test connection"**. Every check performs a real handshake (with TLS for FTPS), so auto-checking a list of sites is both slow and leaves a trail of login records on the server. The site dot therefore reflects only what was tested during this session, and stays neutral grey when nothing has been tested instead of pretending the site is reachable.
 
