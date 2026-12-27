@@ -22,6 +22,7 @@
 
 - **免主机回归**：2026-12-27 在本机 Windows 10 以 `dsh-ssh-vault@2.10.0` 运行 `npm test`，**18 组、1,056 项通过、0 失败，退出码 0**。其中 `client-render` 60 项（共用编辑表单、站点协议／端口／证书回显、指纹与密钥折叠区默认收起且面板位于表单内、六种认证选项、已存密码行为、外部认证强制严格主机指纹校验），`client-smoke` 56 项，`vault-api` 97 项（含重新开启与取消 FTPS `insecure` 的回归）。
 - **范围**：本轮未新增真实主机 SSH / FTP 实测，也未进行 DSH 桌面界面的真人点击验证；界面行为通过渲染与静态测试桩在模拟数据上验证。此前 2.9.0 的真机验证结论仍保留在该版本记录中。
+- **发行状态**：`dsh-ssh-vault@2.10.0` 已于 2026-12-27 发布到 npm 官方源并设为 `latest`。正式 tarball 含 49 个文件，SHA-256 为 `3a770c80915559bc99da76eea77054d0805d090d6e65c7700c3cded5bf034d30`；npm 报告的 `sha1 add1be151517359480d1079e674d8d8d9403f1ef` 与 `sha512-laKuKxY1vmLZd/oII4cW4SVjXKoiXQTpQfkVlofWZyclbeSOxFzok90Qu7tReIPB3t3X2beCTczwbVnFw8Xf/g==` 对应的 tarball 已从 `registry.npmjs.org` 下载并与本地构建比对一致。GitHub 发行版提供同一份经核验的 tarball 与校验和。
 
 ## [2.9.0] - 2026-12-27
 

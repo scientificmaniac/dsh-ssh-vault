@@ -23,6 +23,7 @@ All notable changes to this project are documented here. The format follows
 
 - **Host-free regression**: on 2026-12-27, `npm test` passed **18 groups, 1,056 checks, 0 failures**, exit code 0 on the local Windows 10 host as `dsh-ssh-vault@2.10.0`. `client-render` contributes 60 checks (shared edit form, site protocol / port / certificate echo, identity fold collapsed by default with the panel inside the form, six authentication options, saved-password behavior, strict host key rule for external authentication), `client-smoke` 56 checks, and `vault-api` 97 checks including re-enabling and cancelling FTPS `insecure`.
 - **Scope**: no new real-target SSH / FTP runs and no desktop GUI click-through were performed for this release; UI behavior was verified with the render and static test harness on simulated data. Earlier real-target evidence for 2.9.0 remains as recorded under that release.
+- **Distribution:** `dsh-ssh-vault@2.10.0` was published to the official npm registry as `latest` on 2026-12-27. The official tarball contains 49 files and has SHA-256 `3a770c80915559bc99da76eea77054d0805d090d6e65c7700c3cded5bf034d30`; npm reports `sha1 add1be151517359480d1079e674d8d8d9403f1ef` and `sha512-laKuKxY1vmLZd/oII4cW4SVjXKoiXQTpQfkVlofWZyclbeSOxFzok90Qu7tReIPB3t3X2beCTczwbVnFw8Xf/g==` for that tarball, which was downloaded from `registry.npmjs.org` and matched the local build. The GitHub release distributes the same verified tarball and checksum.
 
 ## [2.9.0] - 2026-12-27
 
