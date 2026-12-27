@@ -20,6 +20,9 @@ window.__ModuleLoader__.load({
     const DICT = {
       zh: {
         vaultTools: '保险库管理',
+        sshConfig: 'SSH 配置',
+        importShort: '导入',
+        exportShort: '导出',
         importConfig: '导入 SSH 配置',
         configPrompt: '仅导入固定主机，默认使用 SSH Agent 和严格指纹检查。请核对下方别名，确认后将自动测试连接。',
         skipped: '已跳过的段和指令',
@@ -46,6 +49,8 @@ window.__ModuleLoader__.load({
         backupPassword: '独立备份口令，至少 12 个字符',
         exportBackup: '下载加密备份',
         importBackup: '导入加密备份',
+        downloadShort: '下载备份',
+        restoreShort: '导入备份',
         importPrompt: '请仅导入自己的可信备份。导入后设置页将自动测试 SSH 主机。确认导入？',
         restored: '已导入 {hosts} 台主机、{sites} 个站点',
         invalidBackup: '无法读取备份文件，请检查格式与大小。',
@@ -239,6 +244,9 @@ window.__ModuleLoader__.load({
       },
       en: {
         vaultTools: 'Vault management',
+        sshConfig: 'SSH config',
+        importShort: 'Import',
+        exportShort: 'Export',
         importConfig: 'Import SSH config',
         configPrompt: 'Import literal hosts with SSH Agent and strict host key checks. Verify these aliases before import. Settings will test the connections.',
         skipped: 'Skipped sections and directives',
@@ -265,6 +273,8 @@ window.__ModuleLoader__.load({
         backupPassword: 'Separate backup password, at least 12 characters',
         exportBackup: 'Download encrypted backup',
         importBackup: 'Import encrypted backup',
+        downloadShort: 'Download',
+        restoreShort: 'Import',
         importPrompt: 'Import only your own trusted backup. Settings will automatically test imported SSH hosts. Continue?',
         restored: 'Imported {hosts} hosts and {sites} sites',
         invalidBackup: 'Cannot read the backup. Check file format and size.',
@@ -552,13 +562,9 @@ window.__ModuleLoader__.load({
       card: { border: `0.5px solid ${C.borderSubtle}`, borderRadius: C.radiusMd, background: C.surface, padding: '12px', display: 'flex', flexDirection: 'column', gap: '8px' },
       // 分区之间用一条分隔线划开：主机与 FTP 站点是两套独立的概念，
       // 只靠间距分隔时，滚到中间会分不清哪些卡片属于哪一节。
-      section: { display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px', paddingTop: '16px', borderTop: `0.5px solid ${C.borderSubtle}` },
+      section: { display: 'flex', flexDirection: 'column', gap: '8px', paddingTop: '14px', borderTop: `1px solid ${C.border}` },
       sectionHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' },
       sectionTitle: { margin: 0, fontSize: '14px', fontWeight: 600, color: C.text },
-      sectionIntro: { margin: '2px 0 0', fontSize: '12px', color: C.textDim, lineHeight: 1.5 },
-      cardHead: { display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' },
-      alias: { fontWeight: 600, fontSize: '13px' },
-      badge: { borderRadius: '5px', padding: '1px 6px', fontSize: '11px', color: C.textDim, background: C.surface },
       row: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' },
       form: { border: `0.5px solid ${C.border}`, borderRadius: C.radiusMd, background: C.surfaceStrong, padding: '12px', display: 'flex', flexDirection: 'column', gap: '10px' },
       fields: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(190px, 100%), 1fr))', gap: '10px' },
@@ -631,6 +637,9 @@ window.__ModuleLoader__.load({
       key: 'M16 14a6 6 0 1 0-6-6q0 1 .3 2L3 17v4h4v-3h3l4.3-4.3Q15 14 16 14Z M17.5 6.5h.1',
       ssh: 'M4 5l7 7-7 7m9 0h7',
       folder: 'M2 19V5h7l2 2h11v12Z',
+      backup: 'M3 4h18v5H3ZM5 9v11h14V9M10 13h4',
+      audit: 'M6 3h12v18H6ZM9 8h6m-6 4h6m-6 4h3',
+      log: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7.5v5M12 16v.3',
       remove: 'M3 6h18M9 6V3h6v3m-9 0 1 15h10l1-15m-8 4v7m4-7v7',
       info: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5M12 8h.01',
     }
@@ -769,8 +778,18 @@ window.__ModuleLoader__.load({
       .${SCOPE} .sv-footer .sv-btn { min-height: 29px; font-size: 12px; padding: 0 9px; }
       .${SCOPE} .sv-filters select { min-width: 0; }
       .${SCOPE} .sv-panels { border: 1px solid ${C.border}; border-radius: ${C.radiusMd}; padding: 12px; }
-      .${SCOPE} .sv-panels > div:not([hidden]) { margin-top: 12px; }
+      .${SCOPE} .sv-panels > div + div:not([hidden]) { margin-top: 12px; }
       .${SCOPE} .sv-panels .sv-tab { min-height: 29px; font-size: 12px; padding: 0 8px; border: none; }
+      .${SCOPE} .sv-config { padding: 0 8px 10px; }
+      .${SCOPE} .sv-tools details { border-top: 1px solid ${C.border}; }
+      .${SCOPE} .sv-tools summary { display: flex; align-items: center; gap: 8px; padding: 10px 8px; cursor: pointer; list-style: none; }
+      .${SCOPE} .sv-tools summary::-webkit-details-marker { display: none; }
+      .${SCOPE} .sv-tools summary:hover { background: ${C.surface}; }
+      .${SCOPE} .sv-tools summary svg { color: ${C.textDim}; }
+      .${SCOPE} .sv-tools details[open] > summary svg:last-child { transform: rotate(180deg); }
+      .${SCOPE} .sv-tool-body { display: flex; flex-direction: column; gap: 8px; padding: 0 8px 12px; }
+      .${SCOPE} .sv-tool-body input:not([type]), .${SCOPE} .sv-tool-body input[type=password] { min-width: min(180px, 100%); }
+      .${SCOPE} .sv-tool-body label { display: flex; align-items: flex-start; gap: 6px; }
       .${SCOPE} .sv-info:not([hidden]) { display: grid; gap: 10px; font-size: 12px; }
       .${SCOPE} .sv-info-row { display: grid; grid-template-columns: 8em minmax(0, 1fr) auto; align-items: center; gap: 4px 8px; }
       .${SCOPE} .sv-extra { display: grid; gap: 8px; padding-bottom: 12px; }
@@ -1400,6 +1419,13 @@ window.__ModuleLoader__.load({
           h('button', { style: S.button, disabled: busy, onClick: props.onCancel }, t('cancel'))))
     }
 
+    // 互斥折叠，切换时保留未提交的表单内容。旧版浏览器不支持 name 时仍可独立展开。
+    function vaultTool(symbol, title, { status, onToggle }, ...children) {
+      return h('details', { name: 'ssh-vault-tools', onToggle },
+        h('summary', null, icon(symbol), h('span', { className: 'sv-grow' }, title), status, icon('down')),
+        h('div', { className: 'sv-tool-body' }, ...children))
+    }
+
     /**
      * 诊断日志卡片：一个开关、日志路径、最近几条记录。
      *
@@ -1458,11 +1484,10 @@ window.__ModuleLoader__.load({
 
       const size = state.bytes > 0 ? ` · ${(state.bytes / 1024).toFixed(1)} KB` : ''
 
-      return h('div', { style: S.card },
-        h('div', { style: S.cardHead },
-          h('span', { style: S.alias }, t('diagTitle')),
-          h('span', { style: state.enabled ? S.okText : { ...S.badge, borderColor: 'transparent' } },
-            state.enabled ? t('diagOn') : t('diagOff'))),
+      const status = state.status === 'ready' && !state.error
+        ? h('span', { style: state.enabled ? S.okText : S.label }, t(state.enabled ? 'diagOn' : 'diagOff'))
+        : null
+      return vaultTool('log', t('diagTitle'), { status },
         h('div', { style: S.hint }, t('diagIntro')),
         state.path.length > 0
           ? h('div', { style: S.metaRow },
@@ -1508,10 +1533,11 @@ window.__ModuleLoader__.load({
         setError(result.ok ? '' : result.error)
         setBusy(false)
       }
-      return h('details', { style: S.card, onToggle: (e) => { if (e.currentTarget.open && !busy) refresh() } },
-        h('summary', { style: { cursor: 'pointer' } }, t('auditTitle')),
-        h('p', { style: S.hint }, t('auditHint')),
-        h('label', { style: S.row }, h('input', { type: 'checkbox', checked: !!view?.enabled, disabled: busy || !view,
+      return vaultTool('audit', t('auditTitle'), {
+        onToggle: (e) => { if (e.currentTarget.open && !busy) refresh() },
+      },
+        h('div', { style: S.hint }, t('auditHint')),
+        h('label', null, h('input', { type: 'checkbox', checked: !!view?.enabled, disabled: busy || !view,
           onChange: (e) => refresh(e.target.checked) }), t('auditEnabled')),
         view?.enabled ? h('div', { style: S.row },
           h('input', { style: { ...S.input, flex: 1 }, value: alias, placeholder: t('auditAlias'), onChange: (e) => setAlias(e.target.value) }),
@@ -1526,6 +1552,8 @@ window.__ModuleLoader__.load({
     /** 设置页主体。 */
     function VaultControls({ state, reload }) {
       const t = useT()
+      const configFile = useRef(null)
+      const backupFile = useRef(null)
       const [password, setPassword] = useState('')
       const [error, setError] = useState('')
       const [notice, setNotice] = useState('')
@@ -1594,35 +1622,40 @@ window.__ModuleLoader__.load({
         h('p', { style: S.hint }, t('lockHint')),
         h('div', { style: S.row }, input,
           h('button', { style: S.button, disabled: busy || !password, onClick: () => perform('unlock') }, t('unlock'))), failure)
-      return h('div', { style: S.card },
-        h('label', { style: S.button }, t('importConfig'),
-          h('input', { type: 'file', style: { display: 'none' }, disabled: busy,
-            onChange: (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) importHosts(file) } })),
-        h('button', { style: S.button, disabled: busy || !state.hosts.length, onClick: async () => {
-          if (!window.confirm(t('exportConfigPrompt'))) return
-          const result = await call('exportConfig', { confirm: true }, t)
-          if (result.ok) downloadText('ssh_config', result.value)
-          else setError(result.error)
-        } }, t('exportConfig')),
-        state.keyMode === 'passphrase' ? h('button', { style: S.button, disabled: busy, onClick: () => perform('lock') }, t('lock')) : null,
-        state.keyMode === 'passphrase' ? h('details', null,
-          h('summary', { style: { cursor: 'pointer' } }, t('changePassword')),
+      return h('div', null,
+        h('div', { className: 'sv-config', style: S.sectionHead },
+          h('span', { className: 'sv-bar' }, icon('ssh'), t('sshConfig')),
+          h('div', { style: S.row },
+            h('input', { type: 'file', ref: configFile, hidden: true, disabled: busy,
+              onChange: (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) importHosts(file) } }),
+            h('button', { style: S.button, disabled: busy, title: t('importConfig'), 'aria-label': t('importConfig'),
+              onClick: () => configFile.current?.click() }, t('importShort')),
+            h('button', { style: S.button, disabled: busy || !state.hosts.length, title: t('exportConfig'),
+              'aria-label': t('exportConfig'), onClick: async () => {
+                if (!window.confirm(t('exportConfigPrompt'))) return
+                const result = await call('exportConfig', { confirm: true }, t)
+                if (result.ok) downloadText('ssh_config', result.value)
+                else setError(result.error)
+              } }, t('exportShort')),
+            state.keyMode === 'passphrase' ? h('button', { style: S.button, disabled: busy, onClick: () => perform('lock') }, t('lock')) : null)),
+        state.keyMode === 'passphrase' ? vaultTool('key', t('changePassword'), {},
           h('input', { style: S.input, type: 'password', autoComplete: 'current-password', placeholder: t('master'), value: oldMaster, onChange: (e) => setOldMaster(e.target.value) }),
           h('input', { style: S.input, type: 'password', autoComplete: 'new-password', placeholder: t('newMaster'), value: nextMaster, onChange: (e) => setNextMaster(e.target.value) }),
           h('input', { style: S.input, type: 'password', autoComplete: 'new-password', placeholder: t('repeatMaster'), value: repeat, onChange: (e) => setRepeat(e.target.value) }),
           h('button', { style: S.button, disabled: busy || !oldMaster || nextMaster.length < 12 || repeat !== nextMaster || oldMaster === nextMaster,
             onClick: () => perform('changePassword') }, t('changePassword'))) : null,
-        h('details', null,
-          h('summary', { style: { cursor: 'pointer' } }, t('backupTitle')),
-          h('p', { style: S.hint }, t('backupHint')),
-          h('label', { style: S.row }, h('input', { type: 'checkbox', checked: full, disabled: busy,
+        vaultTool('backup', t('backupTitle'), {},
+          h('div', { style: S.hint }, t('backupHint')),
+          h('label', null, h('input', { type: 'checkbox', checked: full, disabled: busy,
             onChange: (e) => setFull(e.target.checked) }), t('fullBackup')),
           h('div', { style: S.row }, input,
-            h('button', { style: S.button, disabled: busy || password.length < 12, onClick: () => perform('backup') }, t('exportBackup')),
-            h('label', { style: S.button }, t('importBackup'), h('input', {
-              type: 'file', style: { display: 'none' }, accept: '.json', disabled: busy || !password,
-              onChange: (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) perform('restore', file) },
-            })))),
+            h('div', { style: S.row },
+              h('button', { style: S.button, disabled: busy || password.length < 12, onClick: () => perform('backup'),
+                title: t('exportBackup'), 'aria-label': t('exportBackup') }, t('downloadShort')),
+              h('input', { ref: backupFile, type: 'file', hidden: true, accept: '.json', disabled: busy || !password,
+                onChange: (e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) perform('restore', file) } }),
+              h('button', { style: S.button, disabled: busy || !password, title: t('importBackup'),
+                'aria-label': t('importBackup'), onClick: () => backupFile.current?.click() }, t('restoreShort'))))),
         notice ? h('span', { style: S.okText }, notice) : null, failure)
     }
 
@@ -2047,15 +2080,14 @@ window.__ModuleLoader__.load({
         onCancel: () => setSiteForm(null),
       }
 
-      const sitesSection = h('div', { key: 'sites-section', hidden: manage !== 'sitesTitle' },
+      const sitesSection = h('section', { key: 'sites-section', style: S.section, 'aria-label': t('sitesTitle') },
         h('div', { style: S.sectionHead },
-          h('div', { style: { minWidth: 0 } },
-            h('h4', { style: S.sectionTitle }, t('sitesTitle')),
-            h('p', { style: S.sectionIntro }, t('sitesIntro'))),
-          h('button', { style: S.button, onClick: () => setSiteForm({ mode: 'new', record: null }) },
+          h('h4', { style: S.sectionTitle, title: t('sitesIntro') }, t('sitesTitle')),
+          h('button', { style: S.button, 'aria-expanded': siteForm?.mode === 'new',
+            onClick: () => setSiteForm(siteForm?.mode === 'new' ? null : { mode: 'new', record: null }) },
             icon('plus'), t('addSite'))),
         siteForm?.mode === 'new' ? h(SiteForm, { key: 'new-site-form', record: null, ...siteFormHandlers }) : null,
-        state.status === 'ready' && !state.sites.length && !siteForm
+        ready && !state.error && !state.sites.length && !siteForm
           ? h('div', { style: S.label }, t('sitesEmpty')) : null,
         state.sites.length ? h('div', { className: 'sv-list' }, state.sites.map((site) =>
           h(ConnectionRow, {
@@ -2067,16 +2099,14 @@ window.__ModuleLoader__.load({
 
       const management = h('div', { className: 'sv-panels', hidden: !manage },
         h('div', { style: S.row },
-          ...['systemInfo', 'sitesTitle', 'vaultTools'].map((tab) => h('button', {
+          ...['systemInfo', 'vaultTools'].map((tab) => h('button', {
             className: 'sv-btn sv-tab', key: tab, 'aria-pressed': manage === tab, onClick: () => setManage(tab),
           }, t(tab)))),
         systemInfo,
-        sitesSection,
-        h('div', { hidden: manage !== 'vaultTools' },
-          h('div', { style: { display: 'grid', gap: '8px' } },
-            ready && !state.error ? h(VaultControls, { key: 'backup', state, reload: load }) : null,
-            ready && !state.error ? h(AuditPanel, { key: 'audit-panel' }) : null,
-            h(DiagnosticsCard, { key: 'diagnostics-card' }))))
+        h('div', { className: 'sv-tools', hidden: manage !== 'vaultTools' },
+          ready && !state.error ? h(VaultControls, { key: 'backup', state, reload: load }) : null,
+          ready && !state.error ? h(AuditPanel, { key: 'audit-panel' }) : null,
+          h(DiagnosticsCard, { key: 'diagnostics-card' })))
 
       const openTerminal = async (alias, interactiveAuth) => {
         if (!window.confirm(t('terminalPrompt') + '\n' + alias)) return
@@ -2115,6 +2145,7 @@ window.__ModuleLoader__.load({
         state.error.length > 0 ? h('div', { role: 'alert', style: S.error }, state.error) : null,
         state.status === 'loading' ? h('div', { style: S.label }, t('loading'))
           : !state.hosts.length && !form && !state.error ? h('div', { style: S.label }, t('empty')) : hostList,
+        sitesSection,
         footer)
     }
 

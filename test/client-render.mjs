@@ -203,8 +203,9 @@ if (tree !== undefined) {
   check('渲染出添加按钮', findButton(tree, '添加站点') !== undefined)
   check('加载中显示「加载中…」', texts.includes('加载中…'), joined.slice(0, 200))
 
-  check('FTP 独立在管理面板中', findAll(tree, (node) => node.props.className === 'sv-panels'
-    && node.props.hidden && !!findButton(node, '添加站点')).length === 1)
+  const management = findAll(tree, (node) => node.props.className === 'sv-panels')[0]
+  check('管理面板只保留系统信息和保险库管理', findAll(management, (node) => node.props.className?.includes('sv-tab'))
+    .map((node) => textsOf(node).join('')).join('|') === '系统信息|保险库管理' && !findButton(management, '添加站点'))
 }
 
 // Exercise actual host card and nested form render functions with the same view shape as /list.
@@ -254,12 +255,35 @@ check('严格检查和压缩正确回显', findAll(edit, (item) => item.props.ty
 const panel = nested(row, 'IdentityPanel')
 check('指纹与密钥面板', !!findButton(panel, '读取远端指纹') && !!findButton(panel, '生成密钥对'))
 const controls = nested(loaded, 'VaultControls')
-check('设置页提供 SSH 配置导出', !!findButton(controls, '导出 SSH 配置'))
+const config = findAll(controls, (node) => node.props.className === 'sv-config')[0]
+check('SSH 配置导入导出共用一行，简短按钮保留完整名称', findButton(config, '导入')?.props['aria-label'] === '导入 SSH 配置'
+  && findButton(config, '导出')?.props['aria-label'] === '导出 SSH 配置')
+stateQueue = [{ status: 'ready', enabled: true, entries: ['log entry'], error: '', path: 'demo.log', bytes: 9 }]
+const logs = nested(loaded, 'DiagnosticsCard')
+const summaries = findAll([controls, nested(loaded, 'AuditPanel'), logs], (node) => node.type === 'details')
+check('改密、备份、审计和日志默认收起，共用同一折叠组', summaries.length === 4
+  && summaries.every((node) => !node.props.open && node.props.name === 'ssh-vault-tools'))
+const logHeading = textsOf(findAll(logs, (node) => node.type === 'summary')[0])
+check('收起日志仍能看到开关状态，内容留在展开区', logHeading.includes('已开启') && !logHeading.includes('log entry')
+  && textsOf(logs).includes('log entry') && !!findButton(logs, '关闭日志'))
 check('设置页提供审计开关', textsOf(nested(loaded, 'AuditPanel')).includes('记录操作摘要'))
-check('加密备份与锁定控件', !!findButton(controls, '下载加密备份') && !!findButton(controls, '锁定保险库'))
+check('加密备份与锁定控件', findButton(controls, '下载备份')?.props['aria-label'] === '下载加密备份'
+  && findButton(controls, '导入备份')?.props['aria-label'] === '导入加密备份' && !!findButton(controls, '锁定保险库'))
 check('默认不勾选私钥导出', findAll(controls, (item) => item.props.type === 'checkbox' && item.props.checked === false).length === 1)
 check('修改主口令要求现有口令和两次输入', !!findButton(controls, '修改主口令') && findAll(controls, (item) => item.props.type === 'password').length === 4)
 const rows = (tree) => findAll(tree, (item) => item.type?.name === 'ConnectionRow')
+const mixed = { ...ready, sites: [{ ...host, alias: 'files', protocol: 'sftp' }] }
+stateQueue = [mixed]
+const blocks = Settings({}).props.children.filter(Boolean)
+const ftp = blocks.findIndex((item) => item.type === 'section' && item.props['aria-label'] === 'FTP 站点')
+check('FTP 站点紧跟最后一台主机，位于项目链接之前', ftp > 0 && !blocks[ftp].props.hidden
+  && rows(blocks[ftp - 1]).at(-1)?.props.host?.alias === 'db' && rows(blocks[ftp])[0]?.props.site?.alias === 'files'
+  && projectLinks(blocks[ftp + 1]).length === 2)
+stateQueue = [mixed, null, 'unmatched']
+const filtered = Settings({})
+check('筛选主机不隐藏 FTP 站点和添加按钮', rows(filtered).length === 1
+  && rows(filtered)[0].props.site?.alias === 'files' && !!findButton(filtered, '添加站点'))
+check('空站点列表保留添加入口', textsOf(loaded).includes('还没有配置任何 FTP 站点。') && !!findButton(loaded, '添加站点'))
 stateQueue = [ready, null, 'unmatched']
 check('不匹配的主机被过滤', rows(Settings({})).length === 0)
 stateQueue = [{ ...ready, hosts: [], sites: [{ ...host, protocol: 'ftp', insecure: true }], vmControl: null }]
@@ -275,7 +299,7 @@ check('英文系统信息显示 DPAPI 和不兼容警告', ['System information'
 localeState.lang = 'zh'
 stateQueue = [{ ...ready, locked: true }]
 const locked = Settings({})
-check('锁定后隐藏主机和目录，保留项目链接和解锁', !rows(locked).length && !textsOf(locked).includes(ready.vaultDir)
+check('锁定后隐藏主机、站点和目录，保留项目链接和解锁', !rows(locked).length && !findButton(locked, '添加站点') && !textsOf(locked).includes(ready.vaultDir)
   && projectLinks(locked).length === 2 && !!findButton(nested(locked, 'VaultControls'), '解锁'))
 const terminal = registrations.find((item) => item.options.key === 'ssh_run').component({}).props.children.type
 stateQueue = [{ id: 'call-123', text: 'preview only' }]

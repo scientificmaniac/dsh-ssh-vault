@@ -10,7 +10,7 @@
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
 [![Version](https://img.shields.io/badge/version-2.9.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-1%2C246%20checks-brightgreen.svg)](test)
+[![Tests](https://img.shields.io/badge/test-1%2C251%20checks-brightgreen.svg)](test)
 
 </div>
 
@@ -287,8 +287,9 @@ ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root p
 - **主机概览与查找**：显示主机总数与当前可达数量，可手动刷新、按文字搜索，并按状态、认证方式或标签筛选。进入多选模式后，可批量测试当前列表中允许自动体检的主机；手动验证（OTP）专用主机不会被选中。
 - **连接卡片**：主机与站点共用卡片布局。主机依据已有体检结果，或别名、标签、描述中的系统提示显示 Windows、CentOS、Ubuntu、Debian、Rocky、Kali 图标，未知系统使用通用终端图标。卡片上的状态圆点反映连通状态，悬停可看详情；「测试连接」的结果也会更新圆点。
 - **常用操作与更多菜单**：「添加」可新建主机，编辑时别名可改，凭据随之搬迁。测试和常用操作直接显示；指纹与密钥、交互终端、手动验证（OTP）、删除等低频动作收进「更多」菜单，可用键盘关闭。删除前仍要求确认。
-- **管理面板**：顶部设置按钮可打开或收起管理区，在「系统信息」「FTP 站点」「保险库管理」之间切换。系统信息显示插件版本、保险库保护方式与目录，可打开保险库目录；检测到虚拟机联动时显示兼容状态并可重新检查。保险库管理汇集备份与恢复、操作审计和连接诊断。
-- **认证与密钥**：支持口令、私钥和 SSH Agent；可生成或上传私钥，由宿主写入保险库并收紧权限，也可对支持的 POSIX 主机制作公钥部署、轮换及撤销。FTP / FTPS / SFTP 站点在「FTP 站点」面板中单独增删改和测试，保存时仍提示明文 FTP 或不校验证书的信任风险。
+- **FTP 站点**单独列在最后一台 SSH 主机下方，支持添加、编辑、测试和删除 FTP、FTPS 与 SFTP 站点。主机搜索和筛选不影响站点列表。保存时仍会提示明文 FTP 或跳过证书校验的风险。
+- **管理面板**通过顶部齿轮打开。「系统信息」显示插件版本、保险库保护方式和目录，可打开目录、重新检查虚拟机联动。「保险库管理」将 SSH 配置的「导入」「导出」并排显示。加密备份与恢复、操作审计、错误日志按需展开。
+- **认证与密钥**：支持口令、私钥和 SSH Agent；可生成或上传私钥，由宿主写入保险库并收紧权限，也可对支持的 POSIX 主机制作公钥部署、轮换及撤销。
 - **锁定与窄栏**：锁定后仍显示解锁入口与项目外链，但不显示主机、站点与保险库目录；窄侧栏下工具条、卡片及表单会换行重排。
 
 站点表单按协议显示字段，不是把全部字段堆在一起：
@@ -403,7 +404,7 @@ flowchart TB
 | 密钥保护方式 | `dpapi`（Windows DPAPI，默认）或 `passphrase`（scrypt 派生，改密后保存受保护的数据密钥）。`file` 会把密钥以明文保存，只能显式选择，且不会被当作回退 |
 | 超时 | `ssh_run` 默认 120 秒，可调，上限 30 分钟；`/hosts` 内的命令固定 120 秒 |
 | 连通性体检 | 设置页与 `/hosts` 用 15 秒探测超时；后台每 5 分钟刷新缓存 |
-| 诊断日志 | **默认关闭**。开启后（设置页底部「错误日志」卡片，或配置 `logging: true`）把工具与设置接口的报错写进 `<保险库目录>/logs/diagnostics.log`：带来源与堆栈、超过 512 KiB 轮转为 `.1`、形如 `password=…` 的口令字段自动替换成 `***`。开关状态保存在同目录的 `diagnostics.json`，重启后保持。需要改位置或大小写 `logging: { enabled, dir, maxBytes }` |
+| 诊断日志 | **默认关闭**。开启后（顶部齿轮 → 保险库管理 → 错误日志，或配置 `logging: true`）把工具与设置接口的报错写进 `<保险库目录>/logs/diagnostics.log`：带来源与堆栈、超过 512 KiB 轮转为 `.1`、形如 `password=…` 的口令字段自动替换成 `***`。开关状态保存在同目录的 `diagnostics.json`，重启后保持。需要改位置或大小写 `logging: { enabled, dir, maxBytes }` |
 | 虚拟机联动 | 默认启用。识别并校验 `dsh-vm-control`，提供 `vmStatus` / `vmImport` 两个接口；目录、别名策略与缓存见下文「与 `dsh-vm-control` 的兼容」。`vmControl: false` 或 `vmControl.enabled: false` 可完全关闭 |
 
 ## API 与扩展点

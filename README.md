@@ -10,7 +10,7 @@
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
 [![Version](https://img.shields.io/badge/version-2.9.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-1%2C246%20checks-brightgreen.svg)](test)
+[![Tests](https://img.shields.io/badge/test-1%2C251%20checks-brightgreen.svg)](test)
 
 </div>
 
@@ -287,8 +287,9 @@ Settings → SSH Connections has its own terminal navigation icon and keeps dire
 - **Host overview and lookup**: the header shows the total host count and how many are currently reachable. Refresh manually, search by text, or filter by status, authentication method or tag. Multi-select enables batch testing for hosts in the current list that are eligible for automatic health checks; hosts reserved for manual verification (OTP) are not selected.
 - **Connection cards**: hosts and sites share the card layout. Hosts show Windows, CentOS, Ubuntu, Debian, Rocky or Kali icons from existing health details or OS hints in the alias, tags or description, with a generic terminal icon for unknown systems. The status dot reflects reachability and shows detail on hover; pressing "Test connection" also updates it.
 - **Common actions and the more menu**: Add creates a host, and editing can rename the alias with its credentials moving along. Tests and common actions stay visible; fingerprints and keys, the interactive terminal, manual verification (OTP) and deletion live in the keyboard-dismissable more menu. Deletion still requires confirmation.
-- **Management panels**: the settings button opens or collapses a panel switcher for System information, FTP sites and vault management. System information shows the plugin version, vault protection mode and directory, with an action to open the directory; when VM integration is present it shows compatibility status and a re-check control. Vault management collects backup and restore, the operation audit and connection diagnostics.
-- **Authentication and keys**: password, private key and SSH Agent are supported. Keys can be generated or uploaded whole and are written into the vault with permissions tightened, with public-key deployment, rotation and revocation available on supported POSIX hosts. FTP / FTPS / SFTP sites are added, edited, tested and removed in the separate FTP sites panel; saving still warns about cleartext FTP or disabled certificate verification.
+- **FTP sites** appear below the last SSH host. Add, edit, test or remove FTP, FTPS and SFTP sites here. Host search and filters leave this list unchanged. Saving still warns about cleartext FTP or disabled certificate verification.
+- **Management panels** open from the gear button. System information shows the plugin version, vault protection mode and directory. You can open the directory and recheck VM compatibility here. Vault management places Import and Export side by side for SSH config. Expand the backup, audit or error log row as needed.
+- **Authentication and keys**: password, private key and SSH Agent are supported. Keys can be generated or uploaded whole and are written into the vault with permissions tightened, with public-key deployment, rotation and revocation available on supported POSIX hosts.
 - **Locked and narrow layouts**: locking keeps the unlock controls and project links but hides hosts, sites and the vault directory. Toolbars, cards and forms reflow in a narrow sidebar.
 
 The site form shows fields per protocol rather than dumping all of them together:
@@ -403,7 +404,7 @@ Behaviour is shaped by the following:
 | Key protection | `dpapi` (Windows DPAPI, the default) or `passphrase` (scrypt-derived key, wrapped data key after a password change). `file` stores the key as plaintext and is an explicit opt-in only |
 | Timeouts | `ssh_run` defaults to 120s, adjustable, capped at 30 minutes; commands inside `/hosts` are fixed at 120s |
 | Health checks | Settings page and `/hosts` probe with a 15s timeout; the background sweep refreshes every 5 minutes |
-| Error log | **Off by default.** Turn it on with the “Error log” card at the bottom of the settings page (or `logging: true`) and tool and settings failures are written to `<vault>/logs/diagnostics.log`: with source and stack, rotated to `.1` past 512 KiB, and anything shaped like `password=…` replaced by `***`. The switch itself lives in `diagnostics.json` next to it, so it survives a restart. Use `logging: { enabled, dir, maxBytes }` to change the location or size |
+| Error log | **Off by default.** Turn it on under the gear button → Vault management → Error log (or `logging: true`) and tool and settings failures are written to `<vault>/logs/diagnostics.log`: with source and stack, rotated to `.1` past 512 KiB, and anything shaped like `password=…` replaced by `***`. The switch itself lives in `diagnostics.json` next to it, so it survives a restart. Use `logging: { enabled, dir, maxBytes }` to change the location or size |
 | VM integration | Enabled by default. Recognizes and validates `dsh-vm-control` and exposes `vmStatus` / `vmImport`; see “Compatibility with `dsh-vm-control`” below for the directory, alias policy and cache. `vmControl: false` or `vmControl.enabled: false` turns it off entirely |
 
 ## API and extension points
