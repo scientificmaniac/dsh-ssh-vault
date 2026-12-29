@@ -27,6 +27,7 @@
 
 - **免主机回归**：2026-12-29 在本机 Windows 以 `dsh-ssh-vault@2.11.0` 运行 `npm test`，**19 组、1,040 项通过、0 失败，退出码 0**。新增 `remote-os`（6 项）与 `remote-files`（4 项）覆盖图标识别与目录列表解析；`client-render` 80 项。与 CI 同款的已跟踪文件密钥扫描通过。
 - **范围**：本次发布未进行新的真实目标 SSH / FTP 会话，也未做桌面 GUI 点击验证；界面行为通过渲染与静态测试夹具在模拟数据上验证。可选测试 `test:files:loopback` 在安装 `ssh2` 后针对一次性 SFTP 服务器演练文件管理，不包含在 `npm test` 中。
+- **发行状态**：`dsh-ssh-vault@2.11.0` 已于 2026-12-29 发布到 npm 官方源并设为 `latest`。正式 tarball 含 54 个文件，SHA-256 为 `4e11b3ba1894840b290d120667c64764f96c85742c4f46e0da355caaaac23ea9`；npm 报告的 `sha1 86b7bcb7990247fb2eca78cf9ae65c0ac44ecd6d` 与 `sha512-R+kapLDA9MU7DezsAeDe2UQKlF0K1DRE8JjdSUsGTCq1s4LSGaE/Xuues8wHc0CZwnNktF+wnkEruNTENPJdEw==` 对应的 tarball 已从 `registry.npmjs.org` 下载并与本地构建比对一致。GitHub 发行版 `v2.11.0` 提供同一份经核验的 tarball 与校验和，发布提交的 CI 已通过。
 
 ## [2.10.0] - 2026-12-27
 

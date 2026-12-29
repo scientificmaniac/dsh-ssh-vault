@@ -28,6 +28,7 @@ All notable changes to this project are documented here. The format follows
 
 - **Host-free regression**: on 2026-12-29, `npm test` passed **19 groups, 1,040 checks, 0 failures**, exit code 0 on the local Windows host as `dsh-ssh-vault@2.11.0`. New suites `remote-os` (6 checks) and `remote-files` (4 checks) cover icon detection and file-listing parsing; `client-render` contributes 80 checks. The tracked-file secret hygiene scan (same regex as CI) passed.
 - **Scope**: no new real-target SSH / FTP sessions and no desktop GUI click-through were performed for this release; UI behavior was verified with the render and static test harness on simulated data. The optional `test:files:loopback` fixture exercises the file manager against a disposable SFTP server when `ssh2` is installed and is not part of `npm test`.
+- **Distribution:** `dsh-ssh-vault@2.11.0` was published to the official npm registry as `latest` on 2026-12-29. The official tarball contains 54 files and has SHA-256 `4e11b3ba1894840b290d120667c64764f96c85742c4f46e0da355caaaac23ea9`; npm reports `sha1 86b7bcb7990247fb2eca78cf9ae65c0ac44ecd6d` and `sha512-R+kapLDA9MU7DezsAeDe2UQKlF0K1DRE8JjdSUsGTCq1s4LSGaE/Xuues8wHc0CZwnNktF+wnkEruNTENPJdEw==` for that tarball, which was downloaded from `registry.npmjs.org` and matched the local build. The GitHub release `v2.11.0` distributes the same verified tarball and checksum, and CI passed on the release commit.
 
 ## [2.10.0] - 2026-12-27
 
