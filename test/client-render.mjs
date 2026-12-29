@@ -13,6 +13,9 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { t as hostT } from '../lib/i18n.js'
+import { parseExitStatus, renderTerminalBlock, withDiagnostics } from '../lib/ssh.js'
+import { osIcons } from '../lib/remote-os.js'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const SOURCE = readFileSync(path.join(HERE, '..', 'client.js'), 'utf8')
@@ -243,8 +246,15 @@ stateQueue = [true]
 const menu = nested(collapsed, 'ConnectionMenu')
 check('更多菜单提供编辑和删除，指纹与密钥已移入编辑页', !!findButton(menu, '编辑') && !!findButton(menu, '删除') && !findButton(menu, '指纹与密钥'))
 const logo = findAll(collapsed, (node) => node.type?.name === 'ConnectionIcon')[0]
-const ubuntu = logo.type({ host: { ...host, alias: 'windows' }, health: { status: 'ok', detail: 'os: PRETTY_NAME="Ubuntu 24.04 LTS"' } })
-check('系统图标优先识别已有体检结果', findAll(ubuntu, (node) => node.type === 'circle' && node.props.fill === '#e85420').length === 1)
+const misleading = { ...host, alias: 'windows', tags: ['centos'], description: 'ubuntu', username: 'kali' }
+const detectedOs = { icon: 'ubuntu', prettyName: 'Ubuntu 24.04 LTS' }
+const ubuntu = logo.type({ host: { ...misleading, detectedOs }, health: { status: 'fail' } })
+check('离线时仍展示缓存的 Ubuntu 图标和版本', ubuntu.props.title === detectedOs.prettyName
+  && findAll(ubuntu, (node) => node.type === 'circle' && node.props.fill === '#e85420').length === 1)
+check('不从别名、标签、备注或账号猜测系统', logo.type({ host: misleading }).props.title === '未知系统')
+const override = logo.type({ host: { ...host, detectedOs, osIcon: 'windows' } })
+check('手动图标优先且悬停仍可见实际系统', override.props.title.includes('Windows') && override.props.title.includes(detectedOs.prettyName)
+  && findAll(override, (node) => node.type === 'path' && node.props.fill === '#1684df').length === 1)
 check('未知系统使用侧栏终端图标', findAll(nested(collapsed, 'ConnectionIcon'), (node) => node.type?.name === 'SshSettingsIcon').length === 1)
 stateQueue = [true]
 const row = nested(loaded, 'ConnectionRow')
@@ -266,6 +276,17 @@ check('等待真实地址时不能提交脱敏数据', !findAll(editorFor(host),
 const failed = editorFor(host, 0, null, 'offline')
 check('读取失败可重试或取消', textsOf(failed).includes('offline') && !!findButton(failed, '重试') && !!findButton(failed, '取消'))
 const edit = nested(editorFor(host, 0, address), 'ConnectionForm')
+const choices = findAll(named(edit, 'osIcon'), (item) => item.type === 'option').map((option) => option.props.value)
+check('图标默认自动识别，手动选项与服务端白名单一致', named(edit, 'osIcon').props.value === 'auto'
+  && choices.length === osIcons.size + 1 && [...osIcons].every((id) => choices.includes(id)))
+check('每个系统都渲染独立 SVG', new Set([...osIcons].filter((id) => id !== 'terminal').map((id) => {
+  const tree = logo.type({ host: { ...host, detectedOs: { icon: id } } })
+  return JSON.stringify(findAll(tree, (item) => item.type === 'path').map((item) => item.props.d))
+}).filter((paths) => paths !== '[]')).size === osIcons.size - 1)
+const manual = nested(editorFor({ ...host, detectedOs, osIcon: 'terminal' }, 0, address), 'ConnectionForm')
+check('手动通用图标回显，可切回已探测的系统', named(manual, 'osIcon').props.value === 'terminal'
+  && textsOf(named(manual, 'osIcon')).some((text) => text.includes(detectedOs.prettyName))
+  && nested(manual, 'ConnectionIcon').props.children.type.name === 'SshSettingsIcon')
 check('编辑使用真实地址和端口', named(edit, 'host').props.value === address.host && named(edit, 'port').props.value === '2222'
   && named(edit, 'username').props.value === address.username)
 check('认证下拉框包含六种方式并回显 SSH Agent', named(edit, 'authType').props.value === 'agent'
@@ -290,6 +311,7 @@ const siteTree = Settings({})
 if (!browse(siteTree).props.hidden) throw new Error('Site editor must hide the list')
 stateQueue = [0, { host: 'files.example.com', port: 990, username: 'deploy' }]
 const siteEdit = nested(nested(siteTree, 'ConnectionEditor'), 'ConnectionForm')
+check('FTP 站点不显示系统图标选择', !named(siteEdit, 'osIcon'))
 check('站点编辑使用独立表单并回显协议、端口和证书选项', named(siteEdit, 'protocol').props.value === 'ftps-implicit'
   && named(siteEdit, 'port').props.value === '990' && named(siteEdit, 'host').props.value === 'files.example.com'
   && findAll(named(siteEdit, 'protocol'), (item) => item.type === 'option').length === 4
@@ -361,6 +383,57 @@ check('运行卡片渲染该调用的实时输出', textsOf(liveRow).includes('p
 stateQueue = [{ id: 'old', text: 'stale preview' }]
 const final = terminal({ callId: 'call-123', block: { kind: 'tool', call: { name: 'ssh_run', argsRaw: '{}' }, content: [{ type: 'text', text: 'final output' }] } })
 check('结束后切换到最终输出', textsOf(final).includes('final output') && !textsOf(final).includes('stale preview'))
+
+function terminalCard(text, name = 'ssh_run') {
+  const content = [{ type: 'text', text: renderTerminalBlock(text) }]
+  const row = terminal({ block: { kind: 'tool', call: { name, argsRaw: '{}' }, content } })
+  return { body: textsOf(findAll(row, (node) => node.type === 'pre')[0]).join(''), labels: textsOf(row) }
+}
+const nativeError = '[stderr]\nssh: connect to host 192.0.2.1 port 22: Connection timed out'
+const agentNotes = [hostT('err.catConnection', {}, 'zh'), hostT('err.remoteShell', { shell: 'bash --norc -c' }, 'zh'),
+  hostT('ssh.networkUnreachable', { bound: '' }, 'zh')].join('\n')
+const failure = nativeError + '\n[exit code: 255]'
+const tagged = withDiagnostics(failure, [agentNotes])
+const card = terminalCard(tagged)
+check('连接超时只显示原始 stderr 和退出码', card.body === nativeError && card.labels.includes('exit 255'), card.body)
+check('旧版对话中的中文诊断也隐藏', terminalCard(failure + '\n' + agentNotes).body === nativeError)
+const rawProbe = 'partial output\n[stderr]\nPermission denied\nConnection layer: native message'
+const failedProbe = terminalCard([rawProbe, '[killed by signal: SIGTERM]', hostT('err.catAuth', {}, 'en'),
+  hostT('err.remoteShell', { shell: 'bash' }, 'en')].join('\n'), 'ssh_probe')
+check('英文探测结果保留信号和多行原生错误', failedProbe.body === rawProbe && failedProbe.labels.includes('SIGTERM'))
+const partial = '⚠ 输出不完整\n[stderr]\npartial error\n[本地客户端已按时限中断]'
+check('超时无退出码时保留中断状态和部分输出', terminalCard(withDiagnostics(partial, ['retry'])).body === partial)
+const batchText = '1/2 succeeded\n── db [failed] ──\n' + tagged + '\n── web [ok] ──\nsecond host\n[exit code: 1]'
+const batch = terminalCard(batchText)
+check('批量失败保留主机退出码、后续输出及汇总状态', batch.body.includes(failure) && batch.body.endsWith('second host')
+  && batch.labels.includes('exit 1') && !batch.body.includes('连接层') && batch.body === parseExitStatus(batchText).body)
+check('成功命令自行输出的诊断文字不被过滤', terminalCard(agentNotes).body === agentNotes)
+const multiline = '[stderr]\n[ssh-vault diagnostics]\n' + agentNotes + '\n[exit code: 42]\nlast line'
+const original = withDiagnostics(multiline + '\n[exit code: -1]', [agentNotes])
+check('多行原生错误即使长得像诊断和退出码也保留', terminalCard(original).body === multiline && parseExitStatus(original).body === multiline)
+for (const name of ['ssh_transfer', 'ftp', 'ssh_tunnel']) {
+  check(`${name} 只隐藏插件追加的建议`, terminalCard(withDiagnostics(nativeError, ['retry']), name).body === nativeError)
+}
+
+// The connection dialog and both workspace entry points share FileManager.
+stateQueue = [false, false, true]
+const filesDialog = nested(nested(loaded, 'ConnectionRow'), 'FilesDialog')
+const manager = findAll(filesDialog, item => item.type?.name === 'FileManager')[0].type
+const picker = (path, pending) => {
+  const target = { alias: 'db', source: 'host' }
+  const listing = { path: '/root', entries: [] }
+  stateQueue = [[target], target, listing, path, false, '', [], '', undefined,
+    undefined, [], '', [], pending, 'new folder']
+  return manager({ picker: true, attach() {}, close() {} })
+}
+const browsing = picker('/root', null)
+check('远端工作区选择器提供带文字的新建文件夹按钮', findButton(browsing, '新建文件夹')?.props.disabled === false)
+check('选择目录时不提供重命名或删除', !findAll(browsing, item =>
+  ['重命名', '删除'].includes(item.props['aria-label'])).length)
+check('地址栏路径尚未打开时禁止在旧目录创建文件夹', findButton(picker('/other', null), '新建文件夹')?.props.disabled)
+const creating = picker('/root', 'mkdir')
+check('输入文件夹名称时只能创建并进入，不能误选父目录', findButton(creating, '创建并进入')?.props.disabled === false
+  && findButton(creating, '选择此目录')?.props.disabled === true)
 
 // —— 静态结构检查：ConnectionForm 里的字段与文案键真的存在 ——
 //

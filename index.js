@@ -15,11 +15,14 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { changeAuth, externalAuth, hostOptions, jumpChain, manualProbe, selectHosts } from './lib/hosts.js'
+import { cachedRemoteOs, parseProbeOutput } from './lib/remote-os.js'
 import { createIdentityManager, deployScript, generateKey, managedKeys, checkManagedKey, revokeScript } from './lib/identity.js'
 import { batchDestinations, copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
 import { createSync, syncFields, validateSync } from './lib/rsync.js'
 import { createSyncDispatcher } from './lib/sync-group.js'
 import { openTerminal } from './lib/terminal.js'
+import { createRemoteFiles, sftpRunner } from './lib/remote-files.js'
+import { remoteWorkspaces } from './lib/remote-workspace.js'
 import { Audit, LiveOutput, runBatch } from './lib/operations.js'
 import { registerSshJob } from './lib/background.js'
 import { Diagnostics } from './lib/diagnostics.js'
@@ -47,7 +50,6 @@ import {
   promptHelper,
   looksLikeNaturalLanguage,
   parseExitStatus,
-  parseProbeFacts,
   parseSudoProbe,
   probeCommand,
   renderTerminalBlock,
@@ -55,6 +57,7 @@ import {
   pickShell,
   shellKind,
   transferFile,
+  withDiagnostics,
 } from './lib/ssh.js'
 import {
   TunnelManager,
@@ -113,7 +116,8 @@ function textTool({ name: toolName, description, parameters, execute, terminal, 
 function terminalResult(result) {
   const block = Array.isArray(result?.content) && result.content.length === 1 ? result.content[0] : undefined
   if (block === undefined || block.type !== 'text') return undefined
-  const { body, ...exit } = parseExitStatus(block.text)
+  const text = block.text.replace(/^```console\n([\s\S]*)\n```$/, '$1')
+  const { body, ...exit } = parseExitStatus(text)
   return { card: 'terminal', output: body, ...exit }
 }
 
@@ -228,27 +232,32 @@ function renderRun(result) {
   if (out.length > 0) parts.push(out.replace(/\n+$/, ''))
   if (err.length > 0) parts.push(`[stderr]\n${err.replace(/\n+$/, '')}`)
   if (parts.length === 0) parts.push('(no output)')
-  let body = parts.join('\n')
-  // 截断的说明已经在正文中间（collector 写入的 omitted 标记），这里只补类别与路径。
-  const markers = []
-  if (result.timedOut === true) markers.push(t('marker.timedOut'))
-  if (result.aborted === true) markers.push(t('marker.cancelled'))
-  markers.push(...exitStatusMarkers(result))
+  const advice = []
   const categoryKey = typeof result.category === 'string' ? CATEGORY_MESSAGE[result.category] : undefined
-  if (categoryKey !== undefined) markers.push(t(categoryKey))
+  if (categoryKey !== undefined) advice.push(t(categoryKey))
   // 输出溢出时给出完整日志路径：响应里只有摘要，证据不丢。
   const dumpedPath = result.stdoutPath ?? result.stderrPath
   if (typeof dumpedPath === 'string' && dumpedPath.length > 0) {
     const chars = (result.stdoutTotal ?? out.length) + (result.stderrTotal ?? err.length)
-    markers.push(t('err.outputSaved', { path: dumpedPath, bytes: String(chars) }))
+    parts.push(t('err.outputSaved', { path: dumpedPath, bytes: String(chars) }))
   }
   // 只在失败时回显 shell：成功时这行纯属噪音，失败时它常常就是答案本身。
   if ((result.exitCode !== 0 || result.signal !== undefined) && typeof result.remoteShell === 'string' && result.remoteShell.length > 0) {
-    markers.push(t('err.remoteShell', { shell: result.remoteShell }))
+    advice.push(t('err.remoteShell', { shell: result.remoteShell }))
   }
-  if (Array.isArray(result.notes)) markers.push(...result.notes)
-  if (markers.length > 0) body += `\n${markers.join('\n')}`
-  return body
+  if (Array.isArray(result.notes)) advice.push(...result.notes)
+  return terminalText(result, parts, advice)
+}
+
+// 超时、取消、退出状态都属于卡片。正常完成时仍展示校验结果等附加信息。
+function terminalText(result, parts, notes) {
+  if (result.timedOut) parts.push(t('marker.timedOut'))
+  if (result.aborted) parts.push(t('marker.cancelled'))
+  parts.push(...exitStatusMarkers(result))
+  if (result.exitCode === 0 && !result.timedOut && !result.aborted && !result.signal) {
+    return [...parts, ...notes].join('\n')
+  }
+  return withDiagnostics(parts.join('\n'), notes)
 }
 
 /**
@@ -374,18 +383,26 @@ export function apply(ctx, config = {}) {
     return tunnelManager.dispose()
   }, 'ssh-vault: close tunnels')
 
+  const fileRequests = new Set()
   const vault = new Vault({
     dir: vaultDir,
     keyProtection,
     masterPassword: config.masterPassword,
     idleLockMs: config.idleLockMs,
     onLock: async () => {
+      for (const controller of fileRequests) controller.abort()
+      workspaces.clear()
       savedTunnels.clear()
       await Promise.all(tunnelManager.list().map(({ id }) => tunnelManager.stop({ id })))
     },
   })
 
-  ctx.effect(() => () => vault.dispose(), 'ssh-vault: clear key cache')
+  const workspaces = remoteWorkspaces(ctx, vault, vaultDir)
+  ctx.effect(() => () => {
+    for (const controller of fileRequests) controller.abort()
+    workspaces.clear()
+    vault.dispose()
+  }, 'ssh-vault: clear key cache')
 
   // —— 与同目录下 dsh-vm-control 的兼容层 ——
   //
@@ -1077,7 +1094,7 @@ export function apply(ctx, config = {}) {
         },
         workdir: {
           type: 'string',
-          description: 'Remote directory to run the command in (POSIX and PowerShell targets). Implemented as a leading cd or '
+          description: 'Remote directory to run the command in (POSIX and PowerShell targets). Defaults to the unique linked workspace folder, if present. Implemented as a leading cd or '
             + 'Set-Location inside the same script, with sudo applied around it when sudo is used, so root-only directories work too. '
             + 'A failed cd aborts the command with a clear error instead of silently running in the login directory. '
             + 'Relative paths resolve against the login home. cmd targets reject workdir: Windows sshd wraps the command in another '
@@ -1184,7 +1201,10 @@ export function apply(ctx, config = {}) {
     }
     const record = await requireHost(args.host)
     const notes = []
-    const workdir = typeof args.workdir === 'string' && args.workdir.trim().length > 0 ? args.workdir.trim() : undefined
+    const kind = shellKind(pickShell(record.shell, args.shell))
+    const workdir = typeof args.workdir === 'string' && args.workdir.trim().length > 0 ? args.workdir.trim()
+      : kind === 'cmd' ? undefined : workspaces.defaultPath(exec.agent?.session, 'host', record.alias)
+        ?.replace(/^\/([A-Za-z]:\/)/, kind === 'powershell' ? '$1' : '$&')
 
     // 手写 `sudo -S`：提醒一次，口令其实不必进命令文本。
     if (args.sudo !== true && typeof args.command === 'string' && /sudo\s+-S/.test(args.command)) {
@@ -1334,20 +1354,21 @@ export function apply(ctx, config = {}) {
       const action = args.dry_run ? 'preview' : args.delete_extra ? 'mirror' : 'sync'
       const ok = result.exitCode === 0 && !result.timedOut
       const head = `rsync ${args.direction} ${action} ${ok ? 'completed' : 'failed'} on ${record.alias}`
-      const text = [head, result.stdout.trim(), result.stderr.trim(), ...result.notes, ...exitStatusMarkers(result)].filter(Boolean).join('\n')
+      const text = terminalText(result, [head, result.stdout.trim(), result.stderr.trim()].filter(Boolean), result.notes)
       return { ok, text }
     }
     const verb = args.direction === 'upload' ? 'Uploaded to' : 'Downloaded from'
     const head = result.exitCode === 0
       ? `${verb} ${record.alias}: ${args.direction === 'upload' ? `${local} -> ${args.remote}` : `${args.remote} -> ${local}`}`
       : `Transfer to ${record.alias} failed`
-    const detail = result.stderr?.trim()
+    const detail = result.stderr?.trim() || result.failureDetail
     const notes = Array.isArray(result.notes) ? result.notes : []
     const categoryKey = typeof result.category === 'string' ? CATEGORY_MESSAGE[result.category] : undefined
     // 传输超时同样不是「完成但失败」：文件可能只传了一半，必须让调用方看到这条置顶提示。
     const incomplete = result.timedOut === true ? t('err.incompleteTimeout') : undefined
-    const text = [incomplete, head, detail, ...(categoryKey === undefined ? [] : [t(categoryKey)]), ...notes, ...exitStatusMarkers(result)]
-      .filter((line) => typeof line === 'string' && line.length > 0).join('\n')
+    const advice = notes.filter((note) => note !== detail)
+    if (categoryKey !== undefined) advice.unshift(t(categoryKey))
+    const text = terminalText(result, [incomplete, head, detail].filter(Boolean), advice)
     return { ok: result.exitCode === 0 && !result.timedOut, text }
   }
 
@@ -1777,13 +1798,7 @@ export function apply(ctx, config = {}) {
     const err = String(result.stderr ?? '').trim()
     if (out.length > 0) parts.push(out)
     if (err.length > 0) parts.push(`[stderr]\n${err}`)
-    const markers = []
-    if (result.timedOut === true) markers.push(t('marker.timedOut'))
-    if (result.aborted === true) markers.push(t('marker.cancelled'))
-    markers.push(...exitStatusMarkers(result))
-    markers.push(...notes, ...extra)
-    if (markers.length > 0) parts.push(markers.join('\n'))
-    return parts.join('\n')
+    return terminalText(result, parts, [...notes, ...extra])
   }
 
   /**
@@ -2022,7 +2037,8 @@ export function apply(ctx, config = {}) {
       const cwd = exec.agent?.session?.header?.cwd
       const siteOperation = (options) => audit.track('ftp', site.alias, action, exec.agent?.id, () => runSiteOperation(options))
       const toLocal = (value) => (isAbsolute(value) || cwd === undefined ? value : resolve(cwd, value))
-      const remoteOf = (value) => resolveRemotePath(value, site.rootPath)
+      const remoteOf = (value) => resolveRemotePath(value, value?.trim().startsWith('/') ? undefined
+        : workspaces.defaultPath(exec.agent?.session, 'site', site.alias) ?? site.rootPath)
       const notes = []
       // 二进制模式只在真正传输数据时有意义：删除、建目录这类动作跟传输类型无关。
       const transfersData = action === 'upload' || action === 'download'
@@ -2146,7 +2162,8 @@ export function apply(ctx, config = {}) {
         const summary = failed > 0
           ? t('ftp.action.batchSummary', { ok: items.length - failed, failed })
           : ''
-        return [head, ...lines, ...(summary.length > 0 ? [summary] : []), ...advice, ...notes, ...(failed ? ['[exit code: 1]'] : [])].join('\n')
+        const text = [head, ...lines, ...(summary ? [summary] : []), ...notes, ...(failed ? ['[exit code: 1]'] : [])].join('\n')
+        return withDiagnostics(text, advice)
       }
 
       // —— 控制通道动作：删除 / 建目录 / 删目录 / 改名 / 改权限 ——
@@ -2247,7 +2264,7 @@ export function apply(ctx, config = {}) {
       : `Could not verify ${record.alias}${via}`
     if (reachable !== true) return { ok: false, text: [header, renderRun(result)].join('\n') }
 
-    const facts = parseProbeFacts(result.stdout)
+    const { facts, detectedOs } = parseProbeOutput(result.stdout, cachedRemoteOs(record))
     const sudo = parseSudoProbe(result.stdout)
     const posix = shellKind(effectiveShell) === 'posix'
     const forwarding = posix
@@ -2274,7 +2291,8 @@ export function apply(ctx, config = {}) {
     }
     // 写回主机元数据：ssh_run 的 sudo 自动模式与 ssh_tunnel 的预检都读这份结论，
     // 省掉每次调用前的重复探测。
-    await vault.patch(record.alias, {
+    const saved = await vault.patch(record.alias, {
+      ...(detectedOs && { detectedOs }),
       probe: {
         at: new Date().toISOString(),
         os: facts.os,
@@ -2290,8 +2308,9 @@ export function apply(ctx, config = {}) {
         disk: facts.disk,
         mem: facts.mem,
       },
-    })
-    return { ok: true, text: [header, ...lines, ...extra, t('probe.metaSaved', { alias: record.alias })].join('\n') }
+    }, record).catch(() => undefined)
+    const summary = t(saved ? 'probe.metaSaved' : 'probe.metaNotSaved', { alias: record.alias })
+    return { ok: true, text: [header, ...lines, ...extra, summary].join('\n') }
   }
 
   ctx.effect(() => ctx.tools.register(registerTool({
@@ -2482,7 +2501,7 @@ export function apply(ctx, config = {}) {
         const message = error instanceof Error ? error.message : String(error)
         // sshd 拒绝转发时 ssh 只给一行 administratively prohibited；把它和「该改哪里」绑在一起。
         const extra = /administratively prohibited/i.test(message) ? [t('tunnel.adminProhibited')] : []
-        throw new Error([message, ...extra, ...notes].join('\n'))
+        throw new Error(withDiagnostics(message, [...extra, ...notes]))
       }
       if (vault.locked || exec.signal?.aborted) {
         await tunnelManager.stop({ id: started.id })
@@ -2546,20 +2565,31 @@ export function apply(ctx, config = {}) {
    * 一次连接自检，供设置界面的「测试连接」、卡片自动体检与对话里的 `/ssh` 复用。
    * @param alias - 主机别名。
    * @param timeoutMs - 可选超时；设置页体检会传入一个短值，避免一台不通的主机挂很久。
+   * @param refreshOs - 手动测试刷新系统信息，自动体检可复用缓存。
    * @returns 归一化的探测结果。
    */
-  const probeHost = async (alias, timeoutMs) => {
+  const probeHost = async (alias, timeoutMs, refreshOs = true) => {
     try {
       const record = await requireHost(alias)
       const connection = await connectionFor(record, normalizeTimeout(timeoutMs), undefined)
-      const result = await withHostLock(record.alias, () => runRemote({ ...connection, command: probeCommand(record.shell) }))
-      if (result.exitCode === 0) {
-        const facts = (result.stdout ?? '')
-          .split('\n')
-          .map((line) => line.replace(/^##(\w+)##\s*/, (_m, key) => `${key}: `))
-          .map((line) => line.replace(/^(\w+):\s*$/, ''))
-          .filter((line) => line.trim().length > 0)
-        return { ok: true, detail: facts.join('\n'), notes: result.notes ?? [], exitCode: 0 }
+      const cached = cachedRemoteOs(record)
+      const detectOs = refreshOs || !record.detectedOs || !cached
+      const command = probeCommand(record.shell, { detectOs })
+      const result = await withHostLock(record.alias, () => runRemote({ ...connection, command }))
+      if (result.exitCode === 0 && !result.timedOut && !result.aborted) {
+        const parsed = parseProbeOutput(result.stdout, cached)
+        const detectedOs = (detectOs && parsed.detectedOs) || cached
+        if (detectedOs) parsed.facts.os = detectedOs.prettyName
+        const detail = Object.entries(parsed.facts).filter(([, value]) => value)
+          .map(([key, value]) => `${key}: ${value}`).join('\n')
+        const notes = [...(result.notes ?? [])]
+        if (detectOs && detectedOs && (detectedOs.icon !== record.detectedOs?.icon
+          || detectedOs.prettyName !== record.detectedOs?.prettyName)) {
+          // 仅修改检测字段，目标已变、锁库或落盘失败都不应使成功的连接变红。
+          const saved = await vault.patch(alias, { detectedOs }, record).catch(() => undefined)
+          if (!saved) notes.push(t('probe.metaNotSaved', { alias }))
+        }
+        return { ok: true, detail, detectedOs, notes, exitCode: 0 }
       }
       return {
         ok: false,
@@ -2628,7 +2658,7 @@ export function apply(ctx, config = {}) {
       const byAlias = new Map(hosts.map((h) => [h.alias, h]))
       await Promise.all(hosts.map(async (host) => {
         if (manualProbe(host, byAlias)) { healthCache.delete(host.alias); return }
-        const result = await probeHost(host.alias, timeoutMs)
+        const result = await probeHost(host.alias, timeoutMs, false)
         healthCache.set(host.alias, { ok: result.ok === true, at: Date.now() })
       }))
       const live = new Set(hosts.map((host) => host.alias))
@@ -2643,7 +2673,19 @@ export function apply(ctx, config = {}) {
 
   // —— 设置界面的管理接口：口令经 HTTP body 提交，不进入会话日志 ——
   ctx.inject(['webServer'], (webCtx) => {
+    const remoteFiles = createRemoteFiles({
+      lock: withHostLock, workspace: workspaces.prepare, audit, timeoutMs: normalizeTimeout(defaultTimeoutMs),
+      connect: async (source, alias) => {
+        const record = await (source === 'host' ? requireHost(alias) : requireSite(alias))
+        const sftp = source === 'host' || record.protocol === 'sftp'
+        const run = sftp
+          ? sftpRunner(await connectionFor(record, defaultTimeoutMs), config.sftpExecutable ?? 'sftp')
+          : options => runSiteOperation({ ...options, site: record })
+        return { record, sftp, run }
+      },
+    })
     const api = createVaultApi({
+      remoteFiles, fileRequests, remoteFolders: workspaces.list,
       vault,
       vaultDir,
       audit,

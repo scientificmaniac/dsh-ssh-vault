@@ -6,6 +6,29 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.11.0] - 2026-12-29
+
+### Added
+
+- **Dual-pane remote file manager**: open **Remote files** from the sidebar or the folder icon beside a saved connection. The local pane accepts files, a folder or drag-and-drop; the remote pane browses SSH hosts over SFTP and FTP / FTPS / SFTP sites with their saved settings. Double-click a folder to enter it or a file to transfer it, select multiple entries for batch transfers, filter either pane, browse parent and child folders with the tree, or enter an absolute remote path. The queue shows progress and supports cancellation, distinguishes browser transfer progress from remote I/O, and enforces a per-file limit of 256 MiB. Create directories, rename entries and delete files or empty directories; replacing a file asks for confirmation. Uploads use a temporary file and rename, so interruptions may leave a `dsh-*.part` file. Links, special files, SFTP glob paths and unrecognized listings are unsupported. Without a writable folder handle, downloads go to the browser. New routes: `/ssh-vault/files` (JSON requests and binary downloads), `/ssh-vault/fileUpload` (`application/octet-stream` with URI-encoded JSON metadata in `X-SSH-Vault-File`) and `/ssh-vault/remoteFolders`.
+- **Remote workspaces**: in a DSH client with workspace support, use **Environment → Add remote workspace** to append a folder or create a separate workspace, or pick a remote folder in **Edit workspace → Add remote workspace** with DSH's standard directory picker. DSH requires a physical folder, so each link gets an independent staging directory under `workspaces` in the vault, named after the alias and directory basename; the mapping is stored in the encrypted local vault. Cancelling edits or removing folders leaves staging and remote files intact. On the next turn the agent receives the linked paths; with one folder per alias it becomes the default `ssh_run` workdir (except `cmd`) and the base for relative `ftp` paths. Built-in local tools and terminals stay local and staging files do not sync automatically. Changing a connection's endpoint, reusing an alias or deleting the connection removes its folder links; backup exports omit them.
+- **Host system icons**: 49 built-in local SVG icons (listed in `assets/os-icons.md`) with automatic detection. The first successful health check, manual test, batch test or `ssh_probe` saves the detected system and version in the encrypted host record; automatic checks reuse the cache and offline hosts keep their last icon. Linux detection reads `/etc/os-release`, `/usr/lib/os-release` or the legacy `/etc/redhat-release`, preferring `ID` and then `ID_LIKE` tokens, without root privileges and without sourcing the file; other platforms use `uname -s`, `sw_vers` or Windows `ver` / CIM. The plugin never infers a system from alias, address, username or tags. Unknown systems use the terminal icon. A manual icon chosen in Edit → Advanced settings → System icon overrides detection until switched back to automatic; changing the host target clears automatic detection data while keeping the manual choice.
+
+### Changed
+
+- **Terminal result cards and diagnostics**: cards show nonzero exit codes or termination signals alongside the title and keep command output in the body. Diagnostic advice from the plugin (categories, remote shell, notes) is placed in a `[ssh-vault diagnostics]` section for the agent and stripped from the card; transfer failures now carry `failureDetail` when the child process produced no stderr. `parseExitStatus` takes the last exit marker and preserves same-shaped text emitted by commands or hosts.
+- **Probe output and metadata**: Windows `cmd` probes use `cmd.exe /d /c ver`; PowerShell falls back to `ver` when CIM is unavailable; POSIX probes read only whitelisted release fields. A failed probe metadata save no longer turns a successful connection red: the result stays `ok: true` with a `probe.metaNotSaved` note.
+
+### Fixed
+
+- **FTPS CA certificate for control-channel actions**: `buildCurlQuoteConfigText` now passes `caCert` to curl as `cacert`, matching data transfers, so delete, mkdir, rename and similar quote-based operations work with self-signed or private CAs.
+- **Vault cleanup on host changes**: automatic `probe` / `detectedOs` data is dropped when a host's target changes, and remote-folder links are removed when the endpoint changes or the host or site is deleted.
+
+### Verification
+
+- **Host-free regression**: on 2026-12-29, `npm test` passed **19 groups, 1,040 checks, 0 failures**, exit code 0 on the local Windows host as `dsh-ssh-vault@2.11.0`. New suites `remote-os` (6 checks) and `remote-files` (4 checks) cover icon detection and file-listing parsing; `client-render` contributes 80 checks. The tracked-file secret hygiene scan (same regex as CI) passed.
+- **Scope**: no new real-target SSH / FTP sessions and no desktop GUI click-through were performed for this release; UI behavior was verified with the render and static test harness on simulated data. The optional `test:files:loopback` fixture exercises the file manager against a disposable SFTP server when `ssh2` is installed and is not part of `npm test`.
+
 ## [2.10.0] - 2026-12-27
 
 ### Changed

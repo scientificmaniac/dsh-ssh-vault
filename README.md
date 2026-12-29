@@ -2,19 +2,31 @@
 
 # dsh-ssh-vault
 
-![DSH-SSH-Vault banner](assets/banner.png)
+![DSH-SSH-Vault banner showing local and remote file panes, a remote workspace and system icons](assets/banner.png)
 
 **English** | [简体中文](README.zh-CN.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.10.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-1%2C056%20checks-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.11.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/tests-regression-brightgreen.svg)](test)
 
 </div>
 
-Manage SSH connections in DeepSeek Harness by alias. Enter credentials in Settings to keep passwords out of chat and tool arguments. Private key files live separately on disk.
+Manage SSH hosts and FTP, FTPS and SFTP sites in DeepSeek Harness on Windows. Use connection aliases to run commands, transfer files, sync directories and manage tunnels. Enter credentials in Settings.
+
+## Recent updates
+
+| Feature | Where to start |
+| --- | --- |
+| [Dual-pane file manager](#remote-files-and-workspaces) | Open **Remote files** from the sidebar or use the folder icon beside a saved connection. Transfer multiple files between the local and remote panes, then check progress or cancel in the queue. |
+| [Remote workspaces](#remote-files-and-workspaces) | Add a remote folder to the session's environment or create a separate workspace. SSH Vault tools can access the linked directory on the next turn. |
+| [Host system icons](#settings-ui) | Test a connection to detect the operating system. Choose from 49 built-in icons in the editor. Hosts keep their last detected icon while offline. |
+| [Unified connection editor](#settings-ui) | Edit SSH hosts and FTP, FTPS or SFTP sites in one form, with fields for the chosen protocol and authentication method. Expand **Fingerprints and keys** to manage host fingerprints and login keys. |
+| [Terminal result cards](#model-facing-tools) | Cards show command output and failure status. The agent receives the full result, including diagnostic guidance from the plugin. |
+
+Remote files, remote workspaces, expanded system icons and terminal card improvements were released in 2.11.0. See the [changelog](CHANGELOG.md) for details.
 
 ## Overview
 
@@ -27,6 +39,17 @@ Manage SSH connections in DeepSeek Harness by alias. Enter credentials in Settin
 - **`/hosts` command** — probe hosts and run commands from the conversation without going through the model.
 
 Under the hood it drives the local OpenSSH client (`ssh` / `scp` / `sftp`) and the system `curl`. It does not implement the SSH or FTP protocols itself.
+
+## Remote files and workspaces
+
+After installing, restart DSH and open **Remote files** in the sidebar or under More. The folder icon beside a host or site in Settings → SSH Connections opens the same browser for that connection.
+
+- Choose local files or a folder on the left, or drag files into that pane. Choose a saved connection on the right. SSH hosts use SFTP. Sites use their saved FTP, FTPS or SFTP settings. Use the tree to browse parent and child folders, filter either pane by name, or enter an absolute remote path.
+- Double-click a folder to enter it or a file to transfer it. Select multiple files for batch transfers. The queue supports cancellation and distinguishes browser transfer progress from remote I/O. The per-file limit is 256 MiB. Without a writable folder handle, downloads go to the browser. For recursive directory sync, use [rsync mode in `ssh_transfer`](#rsync-delta-transfers-and-one-way-directory-sync).
+- Create directories, rename entries, or delete files and empty directories. Confirm before replacing a file. Uploads use a temporary file and rename. Server permissions apply and some servers refuse replacement. Interruptions may leave a `dsh-*.part` file. Links, special files, SFTP glob paths and unrecognized listings are unsupported.
+- In a DSH client with workspace support, use **Environment → Add remote workspace** to append a folder or create a separate workspace. Appending keeps the current primary folder. With DSH's standard directory picker, you can also choose a folder in **Edit workspace → Add remote workspace** and apply it when you save.
+- DSH requires a physical folder. Each link gets an independent staging directory under `workspaces` in the vault. Its name includes the alias and directory basename. Link metadata is stored in the encrypted local vault. Cancelling edits or removing folders leaves both staging and remote files intact.
+- On the next turn the agent receives the linked paths for SSH Vault tools. With a single folder per alias it supplies the default `ssh_run` workdir (except cmd) and the base for relative `ftp` paths. Specify the workdir or absolute remote paths for multiple folders. Use absolute remote paths with `ssh_transfer`. Built-in local tools and terminals stay local. Staging files do not sync automatically. Links neither expand nor constrain account privileges.
 
 ## Install
 
@@ -102,6 +125,8 @@ Do not paste passwords into the conversation. A password entered in Settings goe
 | `ssh_tunnel` | Maintain local, reverse and dynamic forwards | "map kali's 8787 to local 18787" |
 | `ftp_sites` | Manage FTP / FTPS / SFTP sites (list / show / add / update / remove) | "add an anonymous FTP site for ftp.example.com" |
 | `ftp` | List, upload, download, delete, rename and chmod on a site | "upload dnf.log to that FTP's pub directory" |
+
+Terminal cards show nonzero exit codes or termination signals alongside the title and keep command output in the body. The full tool result delivered to the agent retains the plugin's diagnostic guidance for failures.
 
 Conventions for `ssh_run`:
 
@@ -285,7 +310,9 @@ Housekeeping in `ftp_sites`: for `ftps` with a self-signed certificate, point `c
 Settings → SSH Connections has its own terminal navigation icon and keeps direct GitHub and npm project links in its footer. The page provides:
 
 - **Host overview and lookup**: the header shows the total host count and how many are currently reachable. Refresh manually, search by text, or filter by status, authentication method or tag. Multi-select enables batch testing for hosts in the current list that are eligible for automatic health checks; hosts reserved for manual verification (OTP) are not selected.
-- **Connection cards**: hosts and sites share the card layout. Hosts show Windows, CentOS, Ubuntu, Debian, Rocky or Kali icons from existing health details or OS hints in the alias, tags or description, with a generic terminal icon for unknown systems. The status dot reflects reachability and shows detail on hover; pressing "Test connection" also updates it.
+- **System icons**. The host list includes 49 [local SVG icons](assets/os-icons.md). The first successful health check saves the detected system in the encrypted host record. Hover over its icon for the name and version. Automatic checks reuse the result. Test a host, run a batch test, refresh the list or run `ssh_probe` to update it. An offline host keeps its last icon. Hosts that require manual authentication still need a manual test.
+- **Detection**. For Linux, the plugin reads the first available file among `/etc/os-release`, `/usr/lib/os-release` and the legacy `/etc/redhat-release`. It checks `ID` first, then each `ID_LIKE` token in order. The tooltip prefers `PRETTY_NAME`. Other platforms use `uname -s`. For Windows set the remote shell to `cmd` or `powershell` to get version information from `ver` or CIM. Detection needs no root privileges and never infers the system from an alias, address, username or tag. Unknown systems use the terminal icon.
+- **Manual selection**. Choose an icon in Edit → Advanced settings → System icon and preview it in the editor header. This helps when a NAS or hypervisor reports its base distribution. The selection takes priority until you switch back to automatic detection. It leaves the shell and login settings unchanged. The status dot shows reachability separately and displays details on hover.
 - **Add and edit connections** in a dedicated form. Choose Add connection or select Edit from a host’s More actions menu. Enter the connection and sign-in details, then expand Fingerprints and keys (for saved hosts), Advanced settings or Notes and tags as needed. The stored password stays in place unless you choose Change password. Renaming a host moves its credentials with it. Saving or cancelling returns to the same search and filters. Esc cancels the edit and asks before discarding changes.
 - **Host actions** include a visible test button on each row. The More actions menu also provides the interactive terminal, manual verification (OTP) and deletion. Fingerprints and keys open from the host edit form. Deletion requires confirmation.
 - **FTP sites** appear below the last SSH host. Add, edit, test or remove FTP, FTPS and SFTP sites here. Adding or editing a site opens the same dedicated form as hosts, with the connection list hidden while you edit. Host search and filters leave this list unchanged. Saving still warns about cleartext FTP or disabled certificate verification.
@@ -431,6 +458,9 @@ Foreground cards poll the latest 16,384 characters. The model receives the compl
 | --- | --- | --- |
 | `settings.section` | `id: ssh-vault`, `order: 20`, `label` | The "SSH Connections" page in the settings panel |
 | `settings.section.icon` | `id: ssh-vault` | Inline-SVG navigation icon for that settings page |
+| `sidebar.panellist` / `main` | `ssh-vault.files` | Sidebar entry and dual-pane file manager |
+| `conversation.session.panel.environment.row` | `id: ssh-vault.files` | Remote workspace entry in the session environment |
+| `workspace.dialogs.directoryFlow` | `priority: -1` | Remote folder entry in the standard workspace directory picker |
 | `tool.call.toolview` | `ssh_run`, `ssh_probe`, `ssh_transfer` / `ssh_tunnel` / `ftp` | Renders those tool calls as terminal cards |
 | `conversation.chat.commandview` | `hosts` | Renders `/hosts` output as two terminal cards |
 
@@ -448,7 +478,7 @@ The command's `description` and `input.hint` are **re-registered only when the i
 
 ### HTTP routes (`ctx.webServer.register`)
 
-Mounted at `/ssh-vault` (`kind: 'prefix'`, **no trailing slash**). `POST` only, JSON in and out, with an envelope of `{ ok: true, value }` or `{ ok: false, error }`.
+Mounted at `/ssh-vault` (`kind: 'prefix'`, **no trailing slash**). Routes accept `POST` only. Standard requests and responses use JSON, with a response envelope of `{ ok: true, value }` or `{ ok: false, error }`. File contents use binary streams.
 
 | Path | Effect |
 | --- | --- |
@@ -458,6 +488,9 @@ Mounted at `/ssh-vault` (`kind: 'prefix'`, **no trailing slash**). `POST` only, 
 | `/ssh-vault/remove` | Delete |
 | `/ssh-vault/test` | Reachability probe |
 | `/ssh-vault/reveal` | Return unmasked address and account |
+| `/ssh-vault/files` | Accepts JSON to browse or modify remote entries or link a folder. Successful downloads return a file stream. |
+| `/ssh-vault/fileUpload` | Accepts an `application/octet-stream` upload with URI-encoded JSON metadata in the `X-SSH-Vault-File` header. |
+| `/ssh-vault/remoteFolders` | Lists remote folder links stored in the current vault. |
 | `/ssh-vault/openVault` | Open the vault directory in the system file manager |
 | `/ssh-vault/diagnostics` | Error log state plus the last 40 entries |
 | `/ssh-vault/setDiagnostics` | Turn the error log on / off (boolean `enabled` only) |

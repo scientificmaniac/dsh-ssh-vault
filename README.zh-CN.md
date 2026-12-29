@@ -2,19 +2,31 @@
 
 # dsh-ssh-vault
 
-![DSH-SSH-Vault 宣传横幅](assets/banner.png)
+![DSH-SSH-Vault 横幅，展示本地与远端双栏文件管理、远端工作区和系统图标](assets/banner.png)
 
 **简体中文** | [English](README.md)
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.10.0-informational.svg)](package.json)
-[![Tests](https://img.shields.io/badge/test-1%2C056%20checks-brightgreen.svg)](test)
+[![Version](https://img.shields.io/badge/version-2.11.0-informational.svg)](package.json)
+[![Tests](https://img.shields.io/badge/tests-regression-brightgreen.svg)](test)
 
 </div>
 
-用别名管理 DeepSeek Harness 的 SSH 连接。请在设置页填写凭据，避免在聊天或工具参数里暴露口令。私钥文件单独保存在磁盘上。
+在 Windows 上用 DeepSeek Harness 管理 SSH 主机和 FTP、FTPS、SFTP 站点。通过别名执行远端命令、传输文件、同步目录和管理隧道。请在设置页录入凭据。
+
+## 近期更新
+
+| 功能 | 从哪里开始 |
+| --- | --- |
+| [双栏远端文件管理](#远端文件和工作区) | 从侧栏打开「远端文件」，或点击连接旁的文件夹图标。在本地与远端之间批量传输文件，并通过队列查看进度或取消。 |
+| [远端工作区](#远端文件和工作区) | 在会话的「环境」中添加远端目录，或为该目录新建工作区。下一轮可通过 SSH Vault 工具访问关联目录。 |
+| [主机系统图标](#设置界面) | 测试连接后自动识别系统，内置 49 种图标。可在编辑页手动选择，主机离线时仍能看到上次的识别结果。 |
+| [统一连接编辑页](#设置界面) | SSH 主机与 FTP、FTPS、SFTP 站点共用表单，按认证方式或协议显示所需字段。主机指纹和密钥管理可在编辑页展开。 |
+| [终端结果卡片](#模型调用工具) | 卡片显示命令输出和失败状态，智能体收到的完整工具结果还包含插件生成的诊断建议。 |
+
+远端文件、远端工作区、系统图标扩展和终端卡片改进已在 2.11.0 发布。详见[变更记录](CHANGELOG.zh-CN.md)。
 
 ## 简介
 
@@ -27,6 +39,17 @@
 - **`/hosts` 命令** —— 人类直接在对话里探测主机、执行命令，不必经过模型。
 
 底层调用本机 OpenSSH 客户端（`ssh` / `scp` / `sftp`）与系统 `curl`，不自带 SSH 或 FTP 协议实现。
+
+## 远端文件和工作区
+
+安装并重启 DSH 后，从左侧「远端文件」（可能在「更多」中）打开双栏文件管理器。也可以从「设置 → SSH 连接」点击主机或站点旁的文件夹图标，直接查看对应目录。
+
+- 左侧选择本地文件夹或文件，也可将文件拖到左栏。右侧选择已保存的连接。SSH 主机使用 SFTP，站点按已保存的 FTP、FTPS 或 SFTP 配置连接。目录树显示上级和当前子目录，两栏都可按名称筛选，远端地址栏可输入绝对路径。
+- 双击打开目录或传输单个文件，也可以勾选多个文件后上传或下载。底部队列支持取消，浏览器传输进度与远端读写阶段分开显示。单文件上限 256 MiB。浏览器没有目录写入权限时由浏览器保存下载。需要递归同步目录时，可使用 [`ssh_transfer` 的 rsync 模式](#rsync-增量传输与单向目录同步)。
+- 远端工具栏支持新建文件夹、重命名、删除文件和空目录。覆盖需要确认。上传先写临时文件再改名，目标权限由服务器决定，部分服务器拒绝替换。中断可能留下 `dsh-*.part`。不操作符号链接、特殊文件、SFTP 通配符路径或无法识别的目录列表。
+- 在提供工作区功能的 DSH 中，从会话「环境 → 添加远端工作区」将选中的远端目录追加到当前环境，或新建独立工作区。追加时保留原默认目录。使用 DSH 标准目录选择器时，也可从「编辑工作区 → 添加远端工作区」选中目录，随原表单一起保存。
+- DSH 工作区要求本机目录。插件在保险库的 `workspaces` 子目录为每个关联准备独立暂存目录，并把别名与远端路径的映射加密保存在本机。目录名包含别名和末级目录名。取消编辑或移除目录不会清除暂存文件，也不会删除远端内容。
+- 会话在下一轮通过 SSH Vault 工具访问关联目录。每个别名只关联一个目录时，`ssh_run` 默认使用该工作目录（不含 cmd），`ftp` 的相对路径以此目录为基准。多个目录请明确指定工作目录或绝对路径，`ssh_transfer` 使用远端绝对路径。内置本地文件工具和终端仍在本机运行，暂存目录不会自动同步。关联不会授予额外的远端访问权限，也不会限制账号本身已有的权限。
 
 ## 安装
 
@@ -102,6 +125,8 @@ dsh plugin --profile desktop list
 | `ssh_tunnel` | 维护本地、反向和动态转发 | 「把 kali 的 8787 映射到本地 18787」 |
 | `ftp_sites` | 管理 FTP / FTPS / SFTP 站点（list / show / add / update / remove） | 「加个 FTP 站点，匿名登录 ftp.example.com」 |
 | `ftp` | 在站点上列举、上传、下载、删除、改名、改权限 | 「把 dnf.log 传到那个 FTP 的 pub 目录」 |
+
+终端卡片将非零退出码或终止信号放在标题旁，将实际输出留在正文。失败时插件生成的诊断建议仍随完整工具结果提供给智能体。
 
 `ssh_run` 的几条约定：
 
@@ -285,7 +310,9 @@ ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root p
 「设置 → SSH 连接」使用独立的终端图标，页脚保留 GitHub 与 npm 项目外链。管理页包含：
 
 - **主机概览与查找**：显示主机总数与当前可达数量，可手动刷新、按文字搜索，并按状态、认证方式或标签筛选。进入多选模式后，可批量测试当前列表中允许自动体检的主机；手动验证（OTP）专用主机不会被选中。
-- **连接卡片**：主机与站点共用卡片布局。主机依据已有体检结果，或别名、标签、描述中的系统提示显示 Windows、CentOS、Ubuntu、Debian、Rocky、Kali 图标，未知系统使用通用终端图标。卡片上的状态圆点反映连通状态，悬停可看详情；「测试连接」的结果也会更新圆点。
+- **系统图标**。主机列表内置 49 种[本地 SVG 图标](assets/os-icons.md)。首次成功体检时，插件将识别结果存入加密主机记录。悬停查看系统名称和版本。自动体检复用缓存，点击「测试」、批量测试、刷新列表或运行 `ssh_probe` 可重新识别。连接失败时保留上次的图标。仅允许手动验证的主机仍需手动测试。
+- **识别依据**。Linux 按顺序读取 `/etc/os-release`、`/usr/lib/os-release` 或旧版 `/etc/redhat-release`。优先匹配 `ID`，再按 `ID_LIKE` 的顺序匹配，悬停提示优先显示 `PRETTY_NAME`。其他平台读取 `uname -s`。Windows 主机请将远程 shell 设为 `cmd` 或 `powershell`，分别用 `ver` 或 CIM 读取版本。识别无需 root，也不会从别名、地址、账号或标签推断系统。未知系统显示通用终端。
+- **手动指定**。在「编辑 → 高级连接设置 → 系统图标」选择图标，顶部可预览。部分 NAS 和虚拟化平台会上报基础发行版，可在这里指定设备图标。手动选择始终优先，切回「自动识别」即可使用最近的探测结果。图标不会改变远程 shell 或登录方式。卡片状态圆点独立显示连通性，悬停可看详情。
 - **添加与编辑连接**共用独立表单。点击「添加连接」，或在主机的「更多操作」里选择「编辑」。先填写连接信息和登录认证，按需展开「指纹与密钥」（已保存的主机）、「高级连接设置」或「备注与标签」。已存密码默认保留，点击「更换密码」才需要输入新密码。改名时凭据随别名迁移。保存或取消后，列表保留原搜索和筛选条件。按 Esc 可取消，有未保存的修改时会先询问。
 - **主机操作**中，测试按钮直接显示在列表里。「更多操作」还提供交互终端、手动验证（OTP）和删除。指纹与密钥在主机编辑表单内展开。删除前需要确认。
 - **FTP 站点**单独列在最后一台 SSH 主机下方，支持添加、编辑、测试和删除 FTP、FTPS 与 SFTP 站点。添加或编辑站点与主机共用同一独立表单，编辑期间隐藏连接列表。主机搜索和筛选不影响站点列表。保存时仍会提示明文 FTP 或跳过证书校验的风险。
@@ -431,6 +458,9 @@ flowchart TB
 | --- | --- | --- |
 | `settings.section` | `id: ssh-vault`、`order: 20`、`label` | 设置面板里的「SSH 连接」页 |
 | `settings.section.icon` | `id: ssh-vault` | 该设置页的导航图标，以内联 SVG 绘制 |
+| `sidebar.panellist` / `main` | `ssh-vault.files` | 侧栏入口和双栏文件管理器 |
+| `conversation.session.panel.environment.row` | `id: ssh-vault.files` | 会话环境中的远端工作区入口 |
+| `workspace.dialogs.directoryFlow` | `priority: -1` | 标准工作区目录选择流程中的远端目录入口 |
 | `tool.call.toolview` | `ssh_run`、`ssh_probe`、`ssh_transfer` / `ssh_tunnel` / `ftp` | 把工具调用渲染成终端卡片 |
 | `conversation.chat.commandview` | `hosts` | 把 `/hosts` 输出渲染成两张终端卡片 |
 
@@ -448,7 +478,7 @@ flowchart TB
 
 ### HTTP 路由（`ctx.webServer.register`）
 
-挂载在 `/ssh-vault`（`kind: 'prefix'`，**无尾斜杠**），仅接受 `POST`，请求与响应均为 JSON，信封为 `{ ok: true, value }` 或 `{ ok: false, error }`。
+挂载在 `/ssh-vault`（`kind: 'prefix'`，**无尾斜杠**），仅接受 `POST`。常规请求与响应使用 JSON，响应信封为 `{ ok: true, value }` 或 `{ ok: false, error }`。文件内容通过二进制流传输。
 
 | 路径 | 作用 |
 | --- | --- |
@@ -458,6 +488,9 @@ flowchart TB
 | `/ssh-vault/remove` | 删除 |
 | `/ssh-vault/test` | 连接自检 |
 | `/ssh-vault/reveal` | 返回未脱敏的地址与账号 |
+| `/ssh-vault/files` | JSON 请求，用于浏览和修改远端条目，或关联远端目录。下载成功时返回文件流。 |
+| `/ssh-vault/fileUpload` | 用 `application/octet-stream` 上传文件，元数据以 URI 编码的 JSON 放在 `X-SSH-Vault-File` 请求头。 |
+| `/ssh-vault/remoteFolders` | 列出当前保险库保存的远端目录关联。 |
 | `/ssh-vault/openVault` | 用系统文件管理器打开保险库目录 |
 | `/ssh-vault/diagnostics` | 诊断日志状态与最近 40 条记录 |
 | `/ssh-vault/setDiagnostics` | 开 / 关诊断日志（只接受布尔 `enabled`） |

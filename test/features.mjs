@@ -47,6 +47,31 @@ function harness(t, vaultDir, options = {}) {
   }
 }
 
+test('manual OS override is separate from detection, follows renames and can be cleared', async (t) => {
+  const dir = await scratch(t)
+  const { post, tool } = harness(t, dir)
+  const detectedOs = { icon: 'debian', prettyName: 'Debian GNU/Linux 12' }
+  const store = new Vault({ dir, keyProtection: 'file' })
+  await store.put({ ...record, detectedOs, probe: { os: 'Debian', kernel: 'Linux' } })
+  const view = async () => (await post('list')).value.hosts[0]
+  assert.equal((await view()).osIcon, 'auto')
+  const form = { ...record, authType: 'agent', osIcon: 'proxmox', detectedOs: { icon: 'kali' } }
+  assert.equal((await post('save', form)).ok, true)
+  assert.equal((await view()).osIcon, 'proxmox')
+  assert.deepEqual((await view()).detectedOs, detectedOs)
+  for (const osIcon of ['constructor', 'file:///icon.svg', ['ubuntu']]) {
+    assert.equal((await post('save', { ...form, osIcon })).ok, false)
+  }
+  assert.equal((await post('save', { ...form, renameFrom: 'db', alias: 'new' })).ok, true)
+  assert.equal((await view()).osIcon, 'proxmox')
+  assert.deepEqual((await view()).detectedOs, detectedOs)
+  assert.equal((await post('save', { ...form, alias: 'new', osIcon: 'auto' })).ok, true)
+  assert.equal((await view()).osIcon, 'auto')
+  assert.deepEqual((await view()).detectedOs, detectedOs)
+  await tool('ssh_hosts', { action: 'update', alias: 'new', port: 2022 })
+  assert.equal((await view()).detectedOs, undefined)
+})
+
 test('explicit agent clears password, private key and credential references, with matching UI and tool filters', async (t) => {
   const { post, tool } = harness(t, await scratch(t))
   const hosts = (args) => tool('ssh_hosts', args)

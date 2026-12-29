@@ -260,8 +260,24 @@ try {
   // —— 没有显式偏好时保持中文默认 ——
   resetLocaleForTests()
   const fallback = harness(undefined)
-  apply(fallback.ctx, { vaultDir, keyProtection: 'file' })
+  // Node 不接受 OpenSSH 的 -T / -o 参数，用它产生真实的子进程 stderr，测试不发起连接。
+  apply(fallback.ctx, { vaultDir, keyProtection: 'file', sshExecutable: process.execPath })
   check('无显式偏好时默认中文', fallback.state.commands[0]?.description === t('hosts.description', {}, 'zh'), fallback.state.commands[0]?.description)
+
+  const tools = new Map(fallback.state.tools.map((tool) => [tool.name, tool]))
+  await tools.get('ssh_hosts').execute({ action: 'add', alias: 'fixture', host: 'example.invalid', username: 'test' }, {})
+  for (const name of ['ssh_run', 'ssh_probe']) {
+    const tool = tools.get(name)
+    const args = { host: 'fixture', ...(name === 'ssh_run' && { command: 'true' }) }
+    const result = { content: tool.output.render(args, await tool.execute(args, {})) }
+    const modelText = result.content[0].text
+    const view = tool.presentResult(args, result)
+    check(`${name} 智能体保留原生错误、分类和 shell 说明`, modelText.includes('[stderr]')
+      && modelText.includes(t('err.catRemote')) && modelText.includes('本次远端实际使用的 shell 是'), modelText)
+    check(`${name} 卡片只展示状态标记之前的输出`, view.exitCode !== 0 && view.output.includes('[stderr]')
+      && view.output === modelText.slice('```console\n'.length, modelText.indexOf('\n[exit code:')), view.output)
+    check(`${name} 渲染卡片不修改智能体结果`, result.content[0].text === modelText)
+  }
 
   fallback.dispose()
   zh.dispose()

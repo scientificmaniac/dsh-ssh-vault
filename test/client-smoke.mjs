@@ -384,6 +384,26 @@ for (const literal of ['执行中…', '（无输出）', '有失败']) {
 check("详情里的 shell 复用翻译字段",
   SOURCE.includes("h('span', null, 'shell')") === false && SOURCE.includes("field('shellLabel', host?.shell)"))
 
+// The sidebar launcher must target the same main slot. No real services are needed here.
+const environments = { getSnapshot: () => [{ environmentId: 'e', resources: [{ kind: 'dir', path: 'C:/project' }] }] }
+let appended
+const web = createFakeCtx(locale, { layout: { selectPanel() {} }, workspaces: {
+  environments, list: {}, create() {}, updateEnvironment: (id, resources) => { appended = { id, resources } },
+} })
+plugin.apply(web.ctx)
+const entryFor = name => web.registrations.find(({ options }) => options.name === name)
+const main = entryFor('main')
+const sidebar = entryFor('sidebar.panellist')
+check('远端文件入口与主面板配对', main?.options.key === 'ssh-vault.files' && sidebar?.options.id === main.options.key)
+const face = entryFor('conversation.session.panel.environment.row')?.options.inject()
+check('环境行订阅工作区目录', face?.hooks?.vaultEnvironments === environments)
+await face.appendFolder(environments.getSnapshot()[0], 'C:/remote', key => key)
+check('追加远程目录保留主目录', appended?.id === 'e' && appended.resources.map(r => r.path).join(',') === 'C:/project,C:/remote')
+for (const [resources, path, expected] of [[[], 'C:/remote', 'fmStale'], [environments.getSnapshot()[0].resources, 'C:/project', 'fmExisting']]) {
+  const refused = await face.appendFolder({ environmentId: 'e', resources }, path, key => key).then(() => '', err => err.message)
+  check('阻止过期或重复追加 ' + expected, refused === expected)
+}
+
 // —— 汇总 ——
 if (failures.length > 0) {
   console.error(`✗ ${failures.length} 项失败：`)

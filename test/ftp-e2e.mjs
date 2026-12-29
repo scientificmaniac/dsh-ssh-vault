@@ -11,6 +11,8 @@
  * 受限沙箱下子进程 spawn 会被拒，脚本会明确跳过而不是假装通过。
  */
 
+import { createRemoteFiles } from '../lib/remote-files.js'
+import { Readable } from 'node:stream'
 import { spawn } from 'node:child_process'
 import { openSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
@@ -340,6 +342,25 @@ try {
   const list = await runCurl(buildCurlConfigText({ site, password: PASS, remotePath: '/', operation: 'list' }))
   check('LIST 成功', list.code === 0, `code=${list.code} stderr=${list.stderr}`)
   check('LIST 看到已有文件', list.stdout.includes('hello.txt'), list.stdout)
+
+  // The same curl path used by the dual-pane file manager. This fixture reports 5-byte files.
+  const browse = createRemoteFiles({
+    lock: (_, run) => run(), audit: { track: (...args) => args.at(-1)() }, timeoutMs: 10000,
+    connect: async () => ({ record: site, sftp: false, run: options =>
+      invokeCurl({ site, password: PASS, timeoutSec: 10, maxOutputBytes: 200000, ...options }) }),
+  })
+  const base = { source: 'site', alias: site.alias, path: '/', confirm: true }
+  const options = { signal: new AbortController().signal }
+  const first = await browse({ ...base, operation: 'list' }, options)
+  check('文件管理器列出 FTP 文件', first.entries.some(row => row.name === 'hello.txt'))
+  const name = 'transfer.bin'
+  const req = Object.assign(Readable.from([Buffer.from('bytes')]), { headers: { 'content-length': '5' } })
+  await browse({ ...base, operation: 'upload', endpoint: first.endpoint, name }, { ...options, req })
+  check('文件管理器经暂存文件上传', await readFile(path.join(root, name), 'utf8') === 'bytes')
+  const again = await browse({ ...base, operation: 'list' }, options)
+  await browse({ ...base, operation: 'delete', endpoint: again.endpoint, name,
+    stamp: again.entries.find(row => row.name === name).stamp }, options)
+  check('文件管理器删除 FTP 文件', !existsSync(path.join(root, name)))
 
   // —— 2. 上传（含中文与空格文件名 + 自动建目录）——
   const uploadName = '/sub dir/中文 文件.txt'

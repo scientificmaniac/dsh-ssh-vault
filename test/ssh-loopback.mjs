@@ -27,6 +27,8 @@ let firstOffset
 const authorized = new Map()
 const tempKeys = []
 let allowKey = true
+let osReply = '##release##ID=kali\n##release##ID_LIKE=debian\n##release##PRETTY_NAME="Kali GNU/Linux Rolling"\n'
+let osReads = 0
 async function listen(server) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -74,7 +76,14 @@ function server(user) {
         stream.on('data', (chunk) => { script += chunk })
         stream.on('end', async () => {
           debug('end')
-          if (script.includes('.dsh-key-lock')) {
+          if (script.includes('##identity##')) {
+            stream.write('##identity## test@loopback\n##kernel## Linux 6.8 x86_64\n')
+            if (script.includes('/etc/os-release')) {
+              osReads++
+              stream.write(osReply)
+            }
+            if (script.includes('sshd -T')) stream.write('allowtcpforwarding yes\ngatewayports no\n')
+          } else if (script.includes('.dsh-key-lock')) {
             // Only interpret the generated key marker. Never execute client commands.
             const match = /ssh-ed25519 ([a-zA-Z0-9+/=]+) dsh-ssh-vault/.exec(script)
             assert.ok(match)
@@ -158,9 +167,35 @@ try {
   assert.match(await run, /done-target/)
   assert.ok(live && forwarded)
   console.log('ok: isolated jump credentials, strict trust, foreground progress')
+  const post = async (action, body = {}) => {
+    let result
+    await api({ method: 'POST', url: '/ssh-vault/' + action, headers: {},
+      async *[Symbol.asyncIterator]() { yield Buffer.from(JSON.stringify(body)) } },
+    { writeHead() {}, end(content) { result = JSON.parse(content) } })
+    assert.ok(result.ok, result.error?.message)
+    return result.value
+  }
+  const cachedOs = async () => (await post('list')).hosts.find((host) => host.alias === 'target').detectedOs
+  const health = (automatic) => post('test', { alias: 'target', automatic })
+  const first = await health(true)
+  assert.equal(first.ok, true, first.detail)
+  assert.deepEqual(first.detectedOs, { icon: 'kali', prettyName: 'Kali GNU/Linux Rolling' })
+  assert.deepEqual(await cachedOs(), first.detectedOs)
+  assert.doesNotMatch(first.detail, /##|ID_LIKE|PRETTY_NAME/)
+  osReply = '##release##ID=ubuntu\n##release##PRETTY_NAME="Ubuntu 24.04 LTS"\n'
+  assert.deepEqual((await health(true)).detectedOs, first.detectedOs)
+  assert.equal(osReads, 1)
+  assert.equal((await health(false)).detectedOs.icon, 'ubuntu')
+  assert.equal((await cachedOs()).prettyName, 'Ubuntu 24.04 LTS')
+  osReply = ''
+  assert.equal((await health(false)).ok, true)
+  assert.equal((await cachedOs()).icon, 'ubuntu')
+  osReply = '##release##ID=arch\n##release##PRETTY_NAME="Arch Linux"\n'
+  console.log('ok: initial OS detection, cached automatic check, manual refresh and missing release through jump')
   const batch = await call('ssh_run', { tag: 'demo', command: 'test-script' })
   assert.match(batch, /2\/2 succeeded/)
   assert.match(await call('ssh_probe', { tag: 'demo', concurrency: 2 }), /2\/2 succeeded/)
+  assert.equal((await cachedOs()).icon, 'arch')
   assert.match(await call('ssh_probe', { hosts: ['target', 'missing', 'target'] }), /1\/2 succeeded/)
   const audit = await hosts({ action: 'audit' })
   assert.match(audit, /"exitCode":0/)
