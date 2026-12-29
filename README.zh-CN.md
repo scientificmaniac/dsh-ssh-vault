@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.11.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-2.12.0-informational.svg)](package.json)
 [![Tests](https://img.shields.io/badge/tests-regression-brightgreen.svg)](test)
 
 </div>
@@ -21,12 +21,12 @@
 | 功能 | 从哪里开始 |
 | --- | --- |
 | [双栏远端文件管理](#远端文件和工作区) | 从侧栏打开「远端文件」，或点击连接旁的文件夹图标。在本地与远端之间批量传输文件，并通过队列查看进度或取消。 |
-| [远端工作区](#远端文件和工作区) | 在会话的「环境」中添加远端目录，或为该目录新建工作区。下一轮可通过 SSH Vault 工具访问关联目录。 |
+| [远端工作区](#添加远端工作区) | 在会话的「环境」中添加远端目录，或为该目录新建工作区。下一轮可通过 SSH Vault 工具访问关联目录。 |
 | [主机系统图标](#设置界面) | 测试连接后自动识别系统，内置 49 种图标。可在编辑页手动选择，主机离线时仍能看到上次的识别结果。 |
 | [统一连接编辑页](#设置界面) | SSH 主机与 FTP、FTPS、SFTP 站点共用表单，按认证方式或协议显示所需字段。主机指纹和密钥管理可在编辑页展开。 |
 | [终端结果卡片](#模型调用工具) | 卡片显示命令输出和失败状态，智能体收到的完整工具结果还包含插件生成的诊断建议。 |
 
-远端文件、远端工作区、系统图标扩展和终端卡片改进已在 2.11.0 发布。详见[变更记录](CHANGELOG.zh-CN.md)。
+2.12.0 新增虚拟机关联。搭配 [dsh-vm-control 1.7.0](https://github.com/scientificmaniac/dsh-vm-control/releases/tag/v1.7.0) 使用时，可在虚拟机详情的「SSH 连接」中关联主机，并在启动后检查 SSH 主机密钥。详见[变更记录](CHANGELOG.zh-CN.md)。
 
 ## 简介
 
@@ -44,9 +44,18 @@
 
 安装并重启 DSH 后，从左侧「远端文件」（可能在「更多」中）打开双栏文件管理器。也可以从「设置 → SSH 连接」点击主机或站点旁的文件夹图标，直接查看对应目录。
 
+![DSH 远端文件双栏，左侧显示本地演示文件，右侧显示测试 FTP 目录，下方是传输队列](assets/screenshot-remote-files.png)
+
+截图来自 Windows 上实际运行的 DSH Web 界面，文件和连接均使用演示数据。
+
 - 左侧选择本地文件夹或文件，也可将文件拖到左栏。右侧选择已保存的连接。SSH 主机使用 SFTP，站点按已保存的 FTP、FTPS 或 SFTP 配置连接。目录树显示上级和当前子目录，两栏都可按名称筛选，远端地址栏可输入绝对路径。
 - 双击打开目录或传输单个文件，也可以勾选多个文件后上传或下载。底部队列支持取消，浏览器传输进度与远端读写阶段分开显示。单文件上限 256 MiB。浏览器没有目录写入权限时由浏览器保存下载。需要递归同步目录时，可使用 [`ssh_transfer` 的 rsync 模式](#rsync-增量传输与单向目录同步)。
 - 远端工具栏支持新建文件夹、重命名、删除文件和空目录。覆盖需要确认。上传先写临时文件再改名，目标权限由服务器决定，部分服务器拒绝替换。中断可能留下 `dsh-*.part`。不操作符号链接、特殊文件、SFTP 通配符路径或无法识别的目录列表。
+
+### 添加远端工作区
+
+![添加远端工作区窗口，已连接到演示站点，正在浏览 /project，右下角可选择当前目录](assets/screenshot-add-remote-workspace.png)
+
 - 在提供工作区功能的 DSH 中，从会话「环境 → 添加远端工作区」将选中的远端目录追加到当前环境，或新建独立工作区。追加时保留原默认目录。使用 DSH 标准目录选择器时，也可从「编辑工作区 → 添加远端工作区」选中目录，随原表单一起保存。
 - DSH 工作区要求本机目录。插件在保险库的 `workspaces` 子目录为每个关联准备独立暂存目录，并把别名与远端路径的映射加密保存在本机。目录名包含别名和末级目录名。取消编辑或移除目录不会清除暂存文件，也不会删除远端内容。
 - 会话在下一轮通过 SSH Vault 工具访问关联目录。每个别名只关联一个目录时，`ssh_run` 默认使用该工作目录（不含 cmd），`ftp` 的相对路径以此目录为基准。多个目录请明确指定工作目录或绝对路径，`ssh_transfer` 使用远端绝对路径。内置本地文件工具和终端仍在本机运行，暂存目录不会自动同步。关联不会授予额外的远端访问权限，也不会限制账号本身已有的权限。
@@ -307,6 +316,8 @@ ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root p
 
 ### 设置界面
 
+![新版 SSH 连接设置总览，展示主机搜索与筛选、系统图标、连接状态和 FTP 站点分区](assets/screenshot-settings.png)
+
 「设置 → SSH 连接」使用独立的终端图标，页脚保留 GitHub 与 npm 项目外链。管理页包含：
 
 - **主机概览与查找**：显示主机总数与当前可达数量，可手动刷新、按文字搜索，并按状态、认证方式或标签筛选。进入多选模式后，可批量测试当前列表中允许自动体检的主机；手动验证（OTP）专用主机不会被选中。
@@ -320,7 +331,9 @@ ftp_sites action=add    alias=nas  host=192.0.2.30 protocol=sftp username=root p
 - **认证与密钥**：支持口令、私钥和 SSH Agent；可生成或上传私钥，由宿主写入保险库并收紧权限，也可对支持的 POSIX 主机制作公钥部署、轮换及撤销。
 - **锁定与窄栏**：锁定后仍显示解锁入口与项目外链，但不显示主机、站点与保险库目录；窄侧栏下工具条、卡片及表单会换行重排。
 
-主机与站点共用同一编辑表单，站点按协议显示字段，不是把全部字段堆在一起：
+![新版 SSH 连接编辑页，选用 SSH Agent 认证，高级连接设置中显示 Ubuntu 系统图标](assets/screenshot-connection-editor.png)
+
+主机与站点共用同一编辑表单，站点按所选协议显示相应字段。
 
 | 选择 | 会出现的字段 |
 | --- | --- |
@@ -433,7 +446,7 @@ flowchart TB
 | 超时 | `ssh_run` 默认 120 秒，可调，上限 30 分钟；`/hosts` 内的命令固定 120 秒 |
 | 连通性体检 | 设置页与 `/hosts` 用 15 秒探测超时；后台每 5 分钟刷新缓存 |
 | 诊断日志 | **默认关闭**。开启后（顶部齿轮 → 保险库管理 → 错误日志，或配置 `logging: true`）把工具与设置接口的报错写进 `<保险库目录>/logs/diagnostics.log`：带来源与堆栈、超过 512 KiB 轮转为 `.1`、形如 `password=…` 的口令字段自动替换成 `***`。开关状态保存在同目录的 `diagnostics.json`，重启后保持。需要改位置或大小写 `logging: { enabled, dir, maxBytes }` |
-| 虚拟机联动 | 默认启用。识别并校验 `dsh-vm-control`，提供 `vmStatus` / `vmImport` 两个接口；目录、别名策略与缓存见下文「与 `dsh-vm-control` 的兼容」。`vmControl: false` 或 `vmControl.enabled: false` 可完全关闭 |
+| 虚拟机联动 | 默认启用。通过 Cordis 管理关联。设置 `vmControl: false` 可关闭。 |
 
 ## API 与扩展点
 
@@ -484,6 +497,7 @@ flowchart TB
 | --- | --- |
 | `/ssh-vault/list` | 主机和站点列表（地址账号脱敏，不含口令） |
 | `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `changePassword`, `backup`, `restore`, `importConfig`, `exportConfig`, `audit` |
+| `/ssh-vault/vmLinks` / `/ssh-vault/vmCreate` | 关联管理与原生新建表单 |
 | `/ssh-vault/save` | 新增 / 更新 / 改名 |
 | `/ssh-vault/remove` | 删除 |
 | `/ssh-vault/test` | 连接自检 |
@@ -509,7 +523,19 @@ flowchart TB
 
 ## 与 `dsh-vm-control` 的兼容
 
-`dsh-vm-control` 是并排放置的另一个插件（本仓库的 `dsh-vm-control/` 目录）。它负责 VMware 虚拟机的电源、快照与配置，并提供一个「把虚拟机的 SSH 接入信息导入 SSH 保险库」的设置面板。本插件在这一侧提供**可选的兼容层**，让这条导入路径有明确的契约、冲突语义与失败降级。
+在 DSH 中启用两个插件，打开虚拟机详情或「… → SSH 连接」。选已有主机并确认，或点「新建并关联」使用 SSH Vault 原生表单。重名（包括大小写差异）不会覆盖。旧导入的来源只作提示，需要手动选择。可随时更改或解除关联，原主机和凭据保留。
+
+列表显示别名、最近一分钟的 SSH 检查结果和 VMware Tools 状态。Tools 状态缓存约 30 秒。刷新列表不连接 SSH。普通启动保持原样，「启动并检查 SSH」或「等待并检查 SSH」最多等待两分钟，可取消检查，电源状态不回滚。诊断只检查服务和主机密钥，不能证明账号能登录。
+
+诊断要求 `vmrun list` 确认虚拟机正在运行。优先使用该 VMX 在 `staticIps` 配置的单个 IP，否则只取 VMware Tools 当前返回的地址。缺少 Tools 和静态地址时停止，不尝试旧地址、邻居或其他端口。仅支持直接连接。启用 Vault 的 `localTerminal: true` 后，可确认打开 DSH 所在 Windows 桌面的交互终端。
+
+首次信任仅限地址未变时，请先在虚拟机控制台独立核对 SHA256 指纹。DHCP 变化时，先检查旧地址、新地址、端口和身份结果。旧密钥匹配且无冲突才可确认更新，确认有效两分钟且限用一次。提交时重新检查 VM、地址来源、指纹和记录版本。保留旧信任，新增匹配的密钥，清除原端点的远端目录关联、同步基线和探测缓存。身份不符、缺旧指纹、目标被占用或正在轮换密钥时不会迁移。
+
+关联保存在 Vault 自己的加密主机记录中，使用独立关联 ID、规范化 VMX 路径摘要和可用的 VM UUID 摘要。改显示名、SSH 别名或 IP 不影响关联。同路径 UUID 改变需重新核实，移动 VMX 前请先解除关联。删除后重建同名主机、从备份恢复均不继承关联。手动更改主机地址、端口或跳板会要求确认解除关联。
+
+联动要求同一 DSH 内的 Cordis `vmControlSsh` 和 `sshVaultVmEditor` 接口。`POST /vm-control/sshTools` 只读 Tools。`POST /ssh-vault/vmLinks` 处理列表、查看、关联、解绑、诊断、信任、迁移和连接，不接受凭据或指定网络目标。`POST /ssh-vault/vmCreate` 仅由 Vault 表单创建并关联。写入需宿主鉴权、VM 可写、`permissions.config` 和用户确认，启动另需 `permissions.power`。锁库请先解锁。Vault 缺失、版本过旧或 `vmControl: false` 时仍可复制 SSH 命令并独立管理虚拟机。
+
+下文的目录探测、缓存、别名策略及 `vmImport` 仅用于旧版单次导入。新联动无需嵌套源码。运行 `npm test` 可验证 `test/vm-links.mjs` 和 `test/vm-editor.mjs`。
 
 ### 兼容范围
 

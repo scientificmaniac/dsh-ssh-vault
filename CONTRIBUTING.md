@@ -174,6 +174,10 @@ Confirm you have not broken these before changing code:
 | `scripts/set-secret.mjs` | Offline password entry (neither DSH nor the model is involved) |
 | `test/` | Regression; the first three need no host, the rest need a real target |
 
+## Release downloads
+
+For every stable GitHub Release, upload the same npm tarball as both `dsh-ssh-vault-<version>.tgz` and `dsh-ssh-vault.tgz`. List both in `SHA256SUMS.txt`. Verify that the download in `dsh-market-entry.yml` matches the npm tarball after marking the release as latest.
+
 ## 9. License
 
 By contributing you agree to license your contribution under the [MIT license](LICENSE).

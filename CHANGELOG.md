@@ -6,6 +6,12 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.12.0] - 2026-12-29
+
+- With dsh-vm-control 1.7.0, link a VM to an existing host or create one in the Vault editor. View VMware Tools status and optionally wait for SSH after startup. The check verifies the host key without logging in.
+- Review IP changes before updating a linked host. Vault checks the previous host key, current VM identity and address again before applying a confirmed change. Local VM links stay out of backups.
+- Updated English and Chinese screenshots for connection settings, file transfers and remote workspaces. GitHub Releases now include a stable `dsh-ssh-vault.tgz` download for the community market.
+
 ## [2.11.0] - 2026-12-29
 
 ### Added

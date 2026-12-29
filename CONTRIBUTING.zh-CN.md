@@ -162,6 +162,10 @@ node test/selftest.mjs
 | `scripts/set-secret.mjs` | 离线口令录入（不经过 DSH，也不经过模型） |
 | `test/` | 回归；前三个免主机，后三个需要真实目标 |
 
+## 发布附件
+
+每次发布 GitHub 稳定版时，将同一个 npm 包分别以 `dsh-ssh-vault-<version>.tgz` 和 `dsh-ssh-vault.tgz` 上传，并在 `SHA256SUMS.txt` 中列出两者的校验值。标记为最新版后，核对 `dsh-market-entry.yml` 中的下载链接与 npm 安装包内容一致。
+
 ## 九、许可
 
 提交贡献即表示同意以 [MIT](LICENSE) 授权。

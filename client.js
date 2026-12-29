@@ -158,6 +158,12 @@ window.__ModuleLoader__.load({
         required: '请填写此项',
         invalidAlias: '别名只能包含英文字母、数字、点、下划线和短横线',
         duplicateAlias: '此别名已被使用',
+        vmCreate: '新建并关联',
+        vmSaveTimeout: '保存超时，请刷新关联状态后再试。',
+        vmCreateConfirm: '保存到 SSH 保险库并关联这台虚拟机？首次连接前需核对主机指纹。',
+        vmDetachConfirm: '更改地址、端口或跳板会解除虚拟机关联。确定继续？',
+        vmLinked: '已关联虚拟机',
+        vmLifecycle: '虚拟机连接管理可用',
         invalidPort: '请输入 1 到 65535 之间的整数',
         jumpLoop: '跳板路径不能重复经过同一台主机',
         jumpLimit: '最多支持 8 台跳板主机',
@@ -500,6 +506,12 @@ window.__ModuleLoader__.load({
         required: 'Complete this field',
         invalidAlias: 'Use letters A–Z, numbers, dots, underscores or hyphens',
         duplicateAlias: 'This alias is already in use',
+        vmCreate: 'Create and link',
+        vmSaveTimeout: 'Save timed out. Refresh the link before trying again.',
+        vmCreateConfirm: 'Save in SSH Vault and link this VM? Verify the host key before connecting for the first time.',
+        vmDetachConfirm: 'Changing the address, port or jump host unlinks this VM. Continue?',
+        vmLinked: 'Linked VM',
+        vmLifecycle: 'VM connection management available',
         invalidPort: 'Enter a whole number from 1 to 65535',
         jumpLoop: 'A jump chain cannot visit the same host twice',
         jumpLimit: 'Use at most 8 jump hosts',
@@ -1214,14 +1226,14 @@ window.__ModuleLoader__.load({
      * @param t - 当前语言的取词函数，用于本地生成的错误文案。
      * @returns `{ ok: true, value }` 或 `{ ok: false, error }`。
      */
-    async function call(action, payload, t = fallbackT) {
+    async function call(action, payload, t = fallbackT, signal) {
       let response
       try {
         // document-relative：页面用 <base href="./">，绝对路径会逃出部署前缀。
         response = await fetch(`ssh-vault/${action}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify(payload ?? {}),
+          body: JSON.stringify(payload ?? {}), signal,
         })
       } catch {
         return { ok: false, error: t('transportError') }
@@ -1311,6 +1323,7 @@ window.__ModuleLoader__.load({
      * @returns 状态文字。
      */
     function vmCompatText(status, t) {
+      if (status?.lifecycle) return t('vmLifecycle')
       if (status === null || status === undefined || typeof status !== 'object') return t('vmCompatUnavailable')
       if (status.state === 'ready') return t('vmCompatReady').replace('{version}', String(status.version ?? '—'))
       if (status.state === 'degraded') return t('vmCompatDegraded').replace('{version}', String(status.version ?? '—'))
@@ -1338,7 +1351,7 @@ window.__ModuleLoader__.load({
       const address = `${record.host}:${record.port || '—'}`
       const endpoint = record.username ? `${record.username}@${address}` : address
       const protocol = site?.protocol === 'ftps' ? `ftps:${site.ftpsMode || 'explicit'}` : site?.protocol
-      const subtitle = [endpoint, host?.shell || protocol].filter(Boolean).join(' · ')
+      const subtitle = [endpoint, host?.shell || protocol, host?.vmLinked && t('vmLinked')].filter(Boolean).join(' · ')
       const toggle = () => setExpanded(!expanded)
       const field = (label, value) => value ? [
         h('span', { key: label, style: S.label }, t(label)), h('span', { key: label + '-value' }, value),
@@ -1434,7 +1447,7 @@ window.__ModuleLoader__.load({
     const sitePorts = { ftp: 21, ftps: 21, 'ftps-implicit': 990, sftp: 22 }
 
     /** 连接草稿不进入列表。认证方式决定可见字段和提交内容。 */
-    function ConnectionForm({ record, site, entries, title, onCancel, onDone, reload }) {
+    function ConnectionForm({ record, site, entries, title, onCancel, onDone, reload, vm }) {
       const t = useT()
       const form = useRef(null)
       const fileInput = useRef(null)
@@ -1456,6 +1469,11 @@ window.__ModuleLoader__.load({
         }),
         bindAddress: record?.bindAddress ?? '',
         description: record?.description ?? '', tags: record?.tags.join(', ') ?? '',
+        ...(vm ? {
+          alias: vm.seed.alias, host: vm.seed.host, port: String(vm.seed.port), username: vm.seed.username,
+          description: vm.seed.description, tags: vm.seed.tags.join(', '), shell: vm.seed.shell,
+          keySource: 'path', strict: true,
+        } : {}),
         }
       })
       const [draft, setDraft] = useState(initial)
@@ -1479,12 +1497,21 @@ window.__ModuleLoader__.load({
       const savedPassword = !!(record?.hasPassword || record?.credentialRef)
       const keepPassword = savedPassword && !replacePassword
       const changes = Object.keys(initial).filter((key) => draft[key] !== initial[key])
+      const pendingVm = useRef(null)
+      useEffect(() => () => pendingVm.current?.abort(), [])
+      useEffect(() => {
+        const guard = vm?.guard
+        if (!guard) return
+        guard.current = () => !saving && (!changes.length || window.confirm(t('discard')))
+        return () => { guard.current = null }
+      }, [vm?.guard, saving, changes.length, t])
       const identityBlocked = changes.some((key) => !['description', 'tags', 'osIcon'].includes(key))
       const cancel = () => {
         if (!busy && !identityBusy && (!changes.length || window.confirm(t('discard')))) onCancel()
       }
       const update = (name, value) => {
-        setDraft((current) => ({ ...current, [name]: value }))
+        setDraft((current) => ({ ...current, [name]: value,
+          ...(vm && name === 'authType' ? { password: '', passphrase: '' } : {}) }))
         setErrors((current) => name === 'authType' || name === 'keySource' ? {}
           : { ...current, [name]: '', save: '' })
       }
@@ -1525,7 +1552,7 @@ window.__ModuleLoader__.load({
 
       const submit = async (event) => {
         event.preventDefault()
-        if (saving || syncFailed) return
+        if (saving || syncFailed || pendingVm.current) return
         const alias = draft.alias.trim()
         const host = draft.host.trim()
         const username = draft.username.trim()
@@ -1533,7 +1560,7 @@ window.__ModuleLoader__.load({
         const invalid = {}
         if (!alias) invalid.alias = t('required')
         else if (!/^[A-Za-z0-9._-]+$/.test(alias)) invalid.alias = t('invalidAlias')
-        else if (alias !== record?.alias && entries.some((item) => item.alias === alias)) invalid.alias = t('duplicateAlias')
+        else if (alias !== record?.alias && entries.some((item) => vm ? item.alias.toLowerCase() === alias.toLowerCase() : item.alias === alias)) invalid.alias = t('duplicateAlias')
         if (!host) invalid.host = t('required')
         if ((draft.port.trim() && !/^\d+$/.test(draft.port.trim())) || port < 1 || port > 65535) invalid.port = t('invalidPort')
         if (!username) invalid.username = t('required')
@@ -1562,9 +1589,14 @@ window.__ModuleLoader__.load({
           input?.focus()
           return
         }
+        if (vm && !window.confirm([t('vmCreateConfirm'), vm.name, alias, host + ':' + port].join('\n'))) return
+        const detach = record?.vmLinked && (host !== record.host || port !== record.port || draft.jump !== (record.jump || ''))
+        if (detach && !window.confirm(t('vmDetachConfirm'))) return
         const payload = {
           alias, host, port, username, authType,
+          ...(vm ? { vm: { key: vm.key, instance: vm.instance, revision: '' }, confirm: true } : {}),
           ...(record ? { renameFrom: record.alias } : {}),
+          ...(record?.vmLinked ? { vmRevision: record.vmRevision, confirmDetach: !!detach } : {}),
           ...(site ? {
             protocol: ftps ? 'ftps' : protocol, rootPath: draft.rootPath.trim(),
             ...(ftps ? {
@@ -1597,14 +1629,36 @@ window.__ModuleLoader__.load({
             }
           }
         }
-        const result = await call(site ? 'saveSite' : 'save', payload, t)
+        const controller = vm ? new AbortController() : null
+        pendingVm.current = controller
+        const timer = controller && setTimeout(() => {
+          if (pendingVm.current !== controller) return
+          controller.abort()
+          pendingVm.current = null
+          setBusy(false)
+          setErrors({ save: t('vmSaveTimeout') })
+        }, 50000)
+        controller?.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+        const request = call(vm ? 'vmCreate' : site ? 'saveSite' : 'save', payload, t, controller?.signal)
+        if (vm) {
+          // Only the vault editor handles credentials. Discard after synchronous
+          // serialization even if the request fails, times out or is cancelled.
+          delete payload.password
+          delete payload.passphrase
+          setDraft(current => ({ ...current, password: '', passphrase: '' }))
+        }
+        const result = await request
+        if (timer) clearTimeout(timer)
+        if (controller?.signal.aborted) return
+        pendingVm.current = null
         if (!result.ok) {
           setBusy(false)
           setErrors({ save: result.error })
           form.current?.scrollIntoView({ block: 'start' })
           return
         }
-        await onDone(alias)
+        if (vm) await onDone(result.value.link)
+        else await onDone(alias)
       }
 
       const message = (name) => errors[name] ? h('span', { role: 'alert', style: S.error }, errors[name]) : null
@@ -1636,7 +1690,7 @@ window.__ModuleLoader__.load({
             onClick: () => { update('password', ''); setReplacePassword(false) } }, t('keepPassword')))
 
       const keyFields = authType === 'key' && h('div', { className: 'sv-fold-body' },
-        h('div', { className: 'sv-key-source', role: 'group', 'aria-label': t('keySource') },
+        !vm && h('div', { className: 'sv-key-source', role: 'group', 'aria-label': t('keySource') },
           ...['path', 'upload'].map((mode) => h('button', {
             key: mode, type: 'button', className: 'sv-btn', 'aria-pressed': keySource === mode,
             onClick: () => update('keySource', mode),
@@ -1671,7 +1725,7 @@ window.__ModuleLoader__.load({
         h('h3', null, title),
         h('button', { type: 'button', className: 'sv-btn', disabled: busy || identityBusy, onClick: cancel }, t('cancel')),
         h('button', { type: 'submit', className: 'sv-btn', 'data-variant': 'primary', style: S.primary,
-          disabled: saving || syncFailed }, t(busy ? 'saving' : 'save'))),
+          disabled: saving || syncFailed }, t(busy ? 'saving' : vm ? 'vmCreate' : 'save'))),
       message('save'),
       syncFailed && h('div', { role: 'alert', style: S.row },
         h('span', { style: S.badText }, t('identitySync')),
@@ -1714,7 +1768,7 @@ window.__ModuleLoader__.load({
           ftps && check('siteInsecure'))
         : fold('settings', 'advanced', [draft.jump || t('connectDirect'), draft.shell || 'bash'].join(' · '),
           h('div', { className: 'sv-pair' },
-            field('jump', 'jump', { disabled: authType === 'keyboard-interactive' && !draft.jump },
+            !vm && field('jump', 'jump', { disabled: authType === 'keyboard-interactive' && !draft.jump },
               [['', t('connectDirect')], ...jumpOptions]),
             field('bindAddress', 'bindAddress')),
           h('div', { className: 'sv-pair' },
@@ -1725,7 +1779,7 @@ window.__ModuleLoader__.load({
               ...Object.entries(OS_ICONS).map(([id, [name]]) => [id, name]),
             ])),
           h('span', { style: S.hint }, t('defaultShell')),
-          h('div', { style: S.row }, check('strict', external), check('compression'))),
+          h('div', { style: S.row }, check('strict', !!vm || external), check('compression'))),
         fold('edit', 'notesTags', [draft.description, draft.tags].filter(Boolean).join(' · '),
           field('description', 'description'),
           field('tags', 'tagList', { placeholder: t('tagsHint') }))))
@@ -3642,6 +3696,18 @@ window.__ModuleLoader__.load({
           ctx.effect(() => locale.register(NS, { zh: DICT.zh, en: DICT.en }), 'ssh-vault: dictionaries')
         }
         const loc = locale === undefined ? {} : { locale: NS }
+        // The VM page receives this editor and a link summary, never its draft.
+        try {
+          ctx.provide?.('sshVaultVmEditor', {
+            version: 1,
+            Create({ vm, entries, onDone, onCancel }) {
+              const t = locale?.bind(NS) ?? fallbackT
+              return h(LocaleContext.Provider, { value: t }, h('div', { className: SCOPE, style: S.page },
+                h('style', null, CSS), h('div', { className: 'sv-editor' },
+                  h(ConnectionForm, { vm, entries, onDone, onCancel, title: t('vmCreate') }))))
+            },
+          })
+        } catch { /* optional service on older hosts */ }
         registerFiles(ctx, loc, locale)
         // 设置导航项的文字在宿主列表快照里求值，locale revision 变化时会被重新调用。
         const label = () => (locale === undefined ? fallbackT('sectionTitle') : locale.bind(NS)('sectionTitle'))

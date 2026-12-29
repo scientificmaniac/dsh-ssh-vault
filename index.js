@@ -70,6 +70,7 @@ import { API_PREFIX, SETTINGS_PROBE_TIMEOUT_MS, createVaultApi, hardenFilePermis
 import { Vault, defaultVaultDir, maskHost, maskUser } from './lib/vault.js'
 import { enqueueLocked } from './lib/vault-lock.js'
 import { createVmControlCompat } from './lib/vm-control-compat.js'
+import { createVmLinks } from './lib/vm-links.js'
 
 /** 插件名（同时是 Loader 行的 id）。 */
 export const name = 'ssh-vault'
@@ -384,12 +385,14 @@ export function apply(ctx, config = {}) {
   }, 'ssh-vault: close tunnels')
 
   const fileRequests = new Set()
+  let vmLinks
   const vault = new Vault({
     dir: vaultDir,
     keyProtection,
     masterPassword: config.masterPassword,
     idleLockMs: config.idleLockMs,
     onLock: async () => {
+      vmLinks?.clear()
       for (const controller of fileRequests) controller.abort()
       workspaces.clear()
       savedTunnels.clear()
@@ -399,6 +402,7 @@ export function apply(ctx, config = {}) {
 
   const workspaces = remoteWorkspaces(ctx, vault, vaultDir)
   ctx.effect(() => () => {
+    vmLinks?.clear()
     for (const controller of fileRequests) controller.abort()
     workspaces.clear()
     vault.dispose()
@@ -717,6 +721,21 @@ export function apply(ctx, config = {}) {
   /** alias -> 队尾 Promise */
   const hostQueues = new Map()
   const identities = createIdentityManager(knownHostsPath)
+  if (config.vmControl !== false && vmControlConfig.enabled !== false) {
+    vmLinks = createVmLinks({
+      vault, identities, lock: withHostLock,
+      getTargets: () => ctx.get('vmControlSsh'),
+      terminal: config.localTerminal === true ? async (host, signal) => {
+        const interactiveAuth = externalAuth.includes(host.auth?.type)
+        const connection = await connectionFor({ ...host, hostKeyPolicy: 'strict' }, 0, undefined, undefined, interactiveAuth)
+        // Reuse the reviewed record. Never re-resolve a possibly reused alias
+        // as the target. Ignore local SSH config redirects for this session.
+        if (vault.locked || JSON.stringify(await requireHost(host.alias)) !== JSON.stringify(host)) throw new Error('Host changed.')
+        signal.throwIfAborted()
+        return openTerminal({ ...connection, sshConfigFile: 'none', interactiveAuth })
+      } : undefined,
+    })
+  }
   const identity = async (args, signal) => withHostLock(args.alias, async () => {
     const record = await requireHost(args.alias)
     return identities(record, args, signal)
@@ -1008,6 +1027,8 @@ export function apply(ctx, config = {}) {
           ...(args.bindAddress !== undefined ? { bindAddress: args.bindAddress } : {}),
         }
         changeAuth(next, args)
+        if (existing?.vmLink && ['host', 'port', 'jump'].some(
+          k => (next[k] ?? '') !== (existing[k] ?? ''))) throw new Error(t('compat.error.linked'))
         if (externalAuth.includes(existing?.auth?.type) && ['host', 'port', 'username', 'jump', 'hostKeyPolicy'].some(
           (field) => (next[field] ?? '') !== (existing[field] ?? ''))) {
           throw new Error('Change this authentication endpoint in host settings.')
@@ -1023,7 +1044,7 @@ export function apply(ctx, config = {}) {
         if (typeof next.username !== 'string' || next.username.length === 0) {
           throw new Error('username is required when creating a host.')
         }
-        const saved = await vault.put(next)
+        const saved = await vault.put(next, { expected: existing })
         return [
           `${action === 'add' ? 'Added' : 'Updated'} ${saved.alias} in the encrypted vault (key protection: ${await vaultKeyMode(vault)}).`,
           describeHost(saved, reveal),
@@ -2571,6 +2592,7 @@ export function apply(ctx, config = {}) {
   const probeHost = async (alias, timeoutMs, refreshOs = true) => {
     try {
       const record = await requireHost(alias)
+      if (!refreshOs && record.vmLink) return { ok: false, detail: t('compat.error.linked'), notes: [] }
       const connection = await connectionFor(record, normalizeTimeout(timeoutMs), undefined)
       const cached = cachedRemoteOs(record)
       const detectOs = refreshOs || !record.detectedOs || !cached
@@ -2702,7 +2724,7 @@ export function apply(ctx, config = {}) {
       probeSite,
       diagnostics,
       logger: diagnostics.logger,
-      vmCompat,
+      vmCompat, vmLinks,
       // 这条路由能读写凭据与私钥，必须和 /api 一样过宿主的 Connection 信任栅栏：
       // Host/Origin 校验（防 DNS rebinding / 跨站调用）+ 浏览器登录认证。
       // connection 服务缺失时（非 Web 组合）退回放行，由宿主自身的鉴权层兜底。

@@ -20,6 +20,12 @@ In one sentence: it protects **credentials at rest**, not a machine that has alr
 | Host names in `known_hosts` are hashed, so addresses are not written in the clear | Anything that happens after the target is fully controlled |
 | Private keys are validated on entry (`.pub`, PPK and non-key files are rejected) | The permissions on the key file itself — that is the operating system's job |
 
+## VM and SSH Vault trust boundary
+
+VM Control passes only public suggestions and opaque inventory identifiers to Vault. Only Vault handles credentials. Linked hosts skip automatic login probes. Integration never runs guest commands and always uses strict host-key checking for terminal sessions.
+
+First trust is available only for an unchanged endpoint. Verify the SHA256 fingerprint independently on the VM console. After a DHCP change, review both addresses, port and identity. Only a matching old key without conflicts allows migration. Approval expires after two minutes and works once. Vault rechecks the VM, address source, fingerprint and record revision. It keeps the old pin, adds the matching key and clears the previous endpoint’s remote folder mappings, sync baselines and probe cache. Different keys, missing old trust, occupied targets and pending key rotation block migration.
+
 ## Known trade-offs
 
 - **Windows only, by construction.** The data key depends on Windows DPAPI and the askpass helper is a

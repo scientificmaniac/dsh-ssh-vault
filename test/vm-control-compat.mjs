@@ -45,7 +45,11 @@ function memoryStore(seed = []) {
     map,
     async list() { return [...map.values()] },
     async get(alias) { return map.get(alias) },
-    async put(record) { map.set(record.alias, record); return record },
+    async put(record, options = {}) {
+      if (options.renameFrom) map.delete(options.renameFrom)
+      map.set(record.alias, record)
+      return record
+    },
     async remove(alias) { return map.delete(alias) },
   }
 }

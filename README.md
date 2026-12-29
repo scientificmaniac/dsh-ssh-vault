@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.11.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-2.12.0-informational.svg)](package.json)
 [![Tests](https://img.shields.io/badge/tests-regression-brightgreen.svg)](test)
 
 </div>
@@ -21,12 +21,12 @@ Manage SSH hosts and FTP, FTPS and SFTP sites in DeepSeek Harness on Windows. Us
 | Feature | Where to start |
 | --- | --- |
 | [Dual-pane file manager](#remote-files-and-workspaces) | Open **Remote files** from the sidebar or use the folder icon beside a saved connection. Transfer multiple files between the local and remote panes, then check progress or cancel in the queue. |
-| [Remote workspaces](#remote-files-and-workspaces) | Add a remote folder to the session's environment or create a separate workspace. SSH Vault tools can access the linked directory on the next turn. |
+| [Remote workspaces](#add-a-remote-workspace) | Add a remote folder to the session's environment or create a separate workspace. SSH Vault tools can access the linked directory on the next turn. |
 | [Host system icons](#settings-ui) | Test a connection to detect the operating system. Choose from 49 built-in icons in the editor. Hosts keep their last detected icon while offline. |
 | [Unified connection editor](#settings-ui) | Edit SSH hosts and FTP, FTPS or SFTP sites in one form, with fields for the chosen protocol and authentication method. Expand **Fingerprints and keys** to manage host fingerprints and login keys. |
 | [Terminal result cards](#model-facing-tools) | Cards show command output and failure status. The agent receives the full result, including diagnostic guidance from the plugin. |
 
-Remote files, remote workspaces, expanded system icons and terminal card improvements were released in 2.11.0. See the [changelog](CHANGELOG.md) for details.
+Version 2.12.0 adds optional VM linking with [dsh-vm-control 1.7.0](https://github.com/scientificmaniac/dsh-vm-control/releases/tag/v1.7.0). Open **SSH connection** in the VM details to link a host and check its SSH host key after startup. See the [changelog](CHANGELOG.md).
 
 ## Overview
 
@@ -44,9 +44,18 @@ Under the hood it drives the local OpenSSH client (`ssh` / `scp` / `sftp`) and t
 
 After installing, restart DSH and open **Remote files** in the sidebar or under More. The folder icon beside a host or site in Settings → SSH Connections opens the same browser for that connection.
 
+![DSH's dual-pane file manager with local demo files on the left, a test FTP directory on the right, and the transfer queue below](assets/screenshot-remote-files-en.png)
+
+The screenshots show DSH Web running on Windows with demo files and connections.
+
 - Choose local files or a folder on the left, or drag files into that pane. Choose a saved connection on the right. SSH hosts use SFTP. Sites use their saved FTP, FTPS or SFTP settings. Use the tree to browse parent and child folders, filter either pane by name, or enter an absolute remote path.
 - Double-click a folder to enter it or a file to transfer it. Select multiple files for batch transfers. The queue supports cancellation and distinguishes browser transfer progress from remote I/O. The per-file limit is 256 MiB. Without a writable folder handle, downloads go to the browser. For recursive directory sync, use [rsync mode in `ssh_transfer`](#rsync-delta-transfers-and-one-way-directory-sync).
 - Create directories, rename entries, or delete files and empty directories. Confirm before replacing a file. Uploads use a temporary file and rename. Server permissions apply and some servers refuse replacement. Interruptions may leave a `dsh-*.part` file. Links, special files, SFTP glob paths and unrecognized listings are unsupported.
+
+### Add a remote workspace
+
+![The Add remote workspace dialog connected to the demo site, browsing /project with Choose this folder available](assets/screenshot-add-remote-workspace-en.png)
+
 - In a DSH client with workspace support, use **Environment → Add remote workspace** to append a folder or create a separate workspace. Appending keeps the current primary folder. With DSH's standard directory picker, you can also choose a folder in **Edit workspace → Add remote workspace** and apply it when you save.
 - DSH requires a physical folder. Each link gets an independent staging directory under `workspaces` in the vault. Its name includes the alias and directory basename. Link metadata is stored in the encrypted local vault. Cancelling edits or removing folders leaves both staging and remote files intact.
 - On the next turn the agent receives the linked paths for SSH Vault tools. With a single folder per alias it supplies the default `ssh_run` workdir (except cmd) and the base for relative `ftp` paths. Specify the workdir or absolute remote paths for multiple folders. Use absolute remote paths with `ssh_transfer`. Built-in local tools and terminals stay local. Staging files do not sync automatically. Links neither expand nor constrain account privileges.
@@ -307,6 +316,8 @@ Housekeeping in `ftp_sites`: for `ftps` with a self-signed certificate, point `c
 
 ### Settings UI
 
+![SSH Connections settings with host search and filters, system icons and statuses, and the FTP sites section](assets/screenshot-settings-en.png)
+
 Settings → SSH Connections has its own terminal navigation icon and keeps direct GitHub and npm project links in its footer. The page provides:
 
 - **Host overview and lookup**: the header shows the total host count and how many are currently reachable. Refresh manually, search by text, or filter by status, authentication method or tag. Multi-select enables batch testing for hosts in the current list that are eligible for automatic health checks; hosts reserved for manual verification (OTP) are not selected.
@@ -320,7 +331,9 @@ Settings → SSH Connections has its own terminal navigation icon and keeps dire
 - **Authentication and keys**: password, private key and SSH Agent are supported. Keys can be generated or uploaded whole and are written into the vault with permissions tightened, with public-key deployment, rotation and revocation available on supported POSIX hosts.
 - **Locked and narrow layouts**: locking keeps the unlock controls and project links but hides hosts, sites and the vault directory. Toolbars, cards and forms reflow in a narrow sidebar.
 
-The shared edit form shows site fields per protocol rather than dumping all of them together:
+![The new SSH connection editor with SSH Agent authentication and the Ubuntu icon selected under Advanced settings](assets/screenshot-connection-editor-en.png)
+
+The shared edit form shows the fields for the selected protocol.
 
 | Selection | Fields that appear |
 | --- | --- |
@@ -433,7 +446,7 @@ Behaviour is shaped by the following:
 | Timeouts | `ssh_run` defaults to 120s, adjustable, capped at 30 minutes; commands inside `/hosts` are fixed at 120s |
 | Health checks | Settings page and `/hosts` probe with a 15s timeout; the background sweep refreshes every 5 minutes |
 | Error log | **Off by default.** Turn it on under the gear button → Vault management → Error log (or `logging: true`) and tool and settings failures are written to `<vault>/logs/diagnostics.log`: with source and stack, rotated to `.1` past 512 KiB, and anything shaped like `password=…` replaced by `***`. The switch itself lives in `diagnostics.json` next to it, so it survives a restart. Use `logging: { enabled, dir, maxBytes }` to change the location or size |
-| VM integration | Enabled by default. Recognizes and validates `dsh-vm-control` and exposes `vmStatus` / `vmImport`; see “Compatibility with `dsh-vm-control`” below for the directory, alias policy and cache. `vmControl: false` or `vmControl.enabled: false` turns it off entirely |
+| VM integration | Enabled by default via Cordis. Set `vmControl: false` to disable. |
 
 ## API and extension points
 
@@ -484,6 +497,7 @@ Mounted at `/ssh-vault` (`kind: 'prefix'`, **no trailing slash**). Routes accept
 | --- | --- |
 | `/ssh-vault/list` | Host and site list (address and account masked, no passwords) |
 | `/ssh-vault/…` | `progress`, `identity`, `manageKey`, `terminal`, `lock`, `lockState`, `unlock`, `changePassword`, `backup`, `restore`, `importConfig`, `exportConfig`, `audit` |
+| `/ssh-vault/vmLinks` / `/ssh-vault/vmCreate` | VM link management and native creation form |
 | `/ssh-vault/save` | Create / update / rename |
 | `/ssh-vault/remove` | Delete |
 | `/ssh-vault/test` | Reachability probe |
@@ -509,7 +523,19 @@ Every request crosses the Host Connection trust fence **before** the handler loo
 
 ## Compatibility with `dsh-vm-control`
 
-`dsh-vm-control` is a separate plugin that sits next to this one (the `dsh-vm-control/` directory in this repository). It drives VMware VM power, snapshots and configuration, and offers a settings panel that imports a VM's SSH access details into the SSH vault. This plugin provides an **optional compatibility layer** on its side so that import path has an explicit contract, conflict semantics and a fallback when it fails.
+Enable both plugins in DSH. Open VM details or **… → SSH connection**. Choose an existing host and confirm, or select **Create and link** to use the SSH Vault editor. Duplicate aliases, including case variants, cannot overwrite a record. Legacy import hints require manual selection. Change or remove a link without deleting either account.
+
+The list shows the alias, SSH results from the past minute and VMware Tools status. Tools samples are cached for about 30 seconds. Refresh never initiates SSH. Normal Start is unchanged. **Start and check SSH** and **Wait and check SSH** wait up to two minutes. Cancel stops the check and leaves VM power unchanged. Diagnostics check service availability and host identity. Login success is established in the terminal.
+
+Checks require a running VM confirmed by `vmrun list`. The single literal IP in `staticIps` for that VMX takes precedence over the current VMware Tools address. Without either, checks stop. There is no fallback to the old endpoint, other devices or other ports. Only direct routes are supported. Enable `localTerminal: true` in Vault to open a confirmed interactive terminal on the Windows desktop running DSH.
+
+First trust is available only for an unchanged endpoint. Verify the SHA256 fingerprint independently on the VM console. After a DHCP change, review both addresses, port and identity. Only a matching old key without conflicts allows migration. Approval expires after two minutes and works once. Vault rechecks the VM, address source, fingerprint and record revision. It keeps the old pin, adds the matching key and clears the previous endpoint’s remote folder mappings, sync baselines and probe cache. Different keys, missing old trust, occupied targets and pending key rotation block migration.
+
+Vault keeps a unique link ID in its own encrypted host record with a normalized VMX path digest and a VM UUID digest when available. Display names, aliases and IPs may change. A different UUID requires review. Unlink before moving the VMX. Recreating an alias or restoring a backup does not restore a link. Manually editing the host, port or jump requires confirmation to detach.
+
+Both plugins use the `vmControlSsh` and `sshVaultVmEditor` Cordis services in the same DSH instance. `POST /vm-control/sshTools` reads Tools status only. `POST /ssh-vault/vmLinks` lists, views, links, unlinks, checks, trusts, updates and connects without accepting credentials or a network destination. Vault’s editor uses `POST /ssh-vault/vmCreate` for create-and-link only. Writes require host authorization, writable VM access, `permissions.config` and confirmation. Starting requires `permissions.power`. Unlock a locked vault first. If Vault is missing, outdated or disabled via `vmControl: false`, command copying and VM controls remain available.
+
+The directory checks, cache, alias policies and `vmImport` below apply to legacy imports. Lifecycle management needs no nested checkout. Run `npm test` for `test/vm-links.mjs` and `test/vm-editor.mjs`.
 
 ### What is in scope
 
