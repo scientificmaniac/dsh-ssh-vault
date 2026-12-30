@@ -75,7 +75,8 @@ import { API_PREFIX, SETTINGS_PROBE_TIMEOUT_MS, createVaultApi, hardenFilePermis
 import { Vault, defaultVaultDir, maskHost, maskUser } from './lib/vault.js'
 import { enqueueLocked } from './lib/vault-lock.js'
 import { createVmControlCompat } from './lib/vm-control-compat.js'
-import { createVmLinks } from './lib/vm-links.js'
+import { observation } from './lib/observation.js'
+import { createVmLinks, vmRevision } from './lib/vm-links.js'
 
 /** 插件名（同时是 Loader 行的 id）。 */
 export const name = 'ssh-vault'
@@ -392,6 +393,7 @@ export function apply(ctx, config = {}) {
     return tunnelManager.dispose()
   }, 'ssh-vault: close tunnels')
 
+  const observations = new Map()
   const fileRequests = new Set()
   let transfers
   let interactive
@@ -402,6 +404,7 @@ export function apply(ctx, config = {}) {
     masterPassword: config.masterPassword,
     idleLockMs: config.idleLockMs,
     onLock: async () => {
+      observations.clear()
       vmLinks?.clear()
       for (const controller of fileRequests) controller.abort()
       transfers?.pauseAll()
@@ -2301,6 +2304,12 @@ export function apply(ctx, config = {}) {
     },
   })))
 
+  const rememberTest = (alias, revision, ok, kind) => {
+    if (!revision || vault.locked) return
+    observations.set(alias, { revision, ok, kind, at: Date.now() })
+    if (observations.size > 512) observations.delete(observations.keys().next().value)
+  }
+
   const probeOne = async (args, exec) => {
     const record = await requireHost(args.host)
     const effectiveShell = pickShell(record.shell, args.shell)
@@ -2315,6 +2324,7 @@ export function apply(ctx, config = {}) {
     })), exec.signal)
     if (result.aborted) throw new Error(t('err.probeCancelled', { output: renderRun(result) }))
     const reachable = result.exitCode === 0 && !result.timedOut
+    if (!reachable && !args.bindAddress) rememberTest(record.alias, vmRevision(record), false, 'probe')
     const endpoint = revealByDefault ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`
     const account = revealByDefault ? record.username : maskUser(record.username)
     const route = connection.record[jumpRoute]?.hops.map((hop) => hop.record.alias).reverse()
@@ -2369,6 +2379,7 @@ export function apply(ctx, config = {}) {
         mem: facts.mem,
       },
     }, record).catch(() => undefined)
+    if (!args.bindAddress) rememberTest(record.alias, vmRevision(saved ?? record), true, 'probe')
     const summary = t(saved ? 'probe.metaSaved' : 'probe.metaNotSaved', { alias: record.alias })
     return { ok: true, text: [header, ...lines, ...extra, summary].join('\n') }
   }
@@ -2630,10 +2641,13 @@ export function apply(ctx, config = {}) {
    * @returns 归一化的探测结果。
    */
   const probeHost = async (alias, timeoutMs, refreshOs = true) => {
+    let revision
+    const remember = ok => rememberTest(alias, revision, ok, refreshOs ? 'test' : 'batch')
     try {
       const record = await requireHost(alias)
       allow(record, 'command')
       if (!refreshOs && record.vmLink) return { ok: false, detail: t('compat.error.linked'), notes: [] }
+      revision = vmRevision(record)
       const connection = await connectionFor(record, normalizeTimeout(timeoutMs), undefined)
       const cached = cachedRemoteOs(record)
       const detectOs = refreshOs || !record.detectedOs || !cached
@@ -2650,10 +2664,13 @@ export function apply(ctx, config = {}) {
           || detectedOs.prettyName !== record.detectedOs?.prettyName)) {
           // 仅修改检测字段，目标已变、锁库或落盘失败都不应使成功的连接变红。
           const saved = await vault.patch(alias, { detectedOs }, record).catch(() => undefined)
+          if (saved) revision = vmRevision(saved)
           if (!saved) notes.push(t('probe.metaNotSaved', { alias }))
         }
+        remember(true)
         return { ok: true, detail, detectedOs, notes, exitCode: 0 }
       }
+      remember(false)
       return {
         ok: false,
         // 超时常常意味着"主机活着但 SSH 端口不通"或"地址变了"，而不是命令本身失败；
@@ -2665,6 +2682,7 @@ export function apply(ctx, config = {}) {
         exitCode: result.exitCode,
       }
     } catch (error) {
+      remember(false)
       return {
         ok: false,
         detail: error instanceof Error ? error.message : String(error),
@@ -2673,6 +2691,12 @@ export function apply(ctx, config = {}) {
       }
     }
   }
+
+  try {
+    ctx.provide?.('sshVaultObservation', observation({
+      vault, observations, tunnelManager, savedTunnels, terminals: () => interactive?.counts(),
+    }))
+  } catch { /* optional on older hosts */ }
 
   // —— 连通性缓存 ——
   //
