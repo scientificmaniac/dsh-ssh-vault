@@ -42,6 +42,11 @@ Under the hood it drives the local OpenSSH client (`ssh` / `scp` / `sftp`) and t
 
 ## Remote files and workspaces
 
+- Edit UTF-8 text up to 192 KiB and 8,000 lines. Preview changes before saving. A changed remote revision blocks the save and preserves the draft. A concurrent write can still race the final check and rename.
+- Task Center restores history and marks interrupted commands without replaying them. Files over 32 MiB automatically use resumable chunks up to 64 GiB per file. Reselect the original file if prompted. Host staging in transfers is plaintext and verification needs extra space. Downloads also use browser private storage. Discard abandoned transfers.
+- Open an embedded terminal on DSH hosts with PTY support. The workspace tree and ssh_workspace access remote files directly. The tool is scoped to linked session folders. Built-in DSH filesystem tools still use local staging.
+- Use Connection security to limit agent access, files, commands and terminals or set a UTC key reminder. Existing permissions remain enabled by default. Shells retain remote account privileges. External processes already started are unaffected. Opt into audit logging to search by alias, keyword, dates and outcome in pages of 50.
+
 After installing, restart DSH and open **Remote files** in the sidebar or under More. The folder icon beside a host or site in Settings → SSH Connections opens the same browser for that connection.
 
 ![DSH's dual-pane file manager with local demo files on the left, a test FTP directory on the right, and the transfer queue below](assets/screenshot-remote-files-en.png)
@@ -49,7 +54,7 @@ After installing, restart DSH and open **Remote files** in the sidebar or under 
 The screenshots show DSH Web running on Windows with demo files and connections.
 
 - Choose local files or a folder on the left, or drag files into that pane. Choose a saved connection on the right. SSH hosts use SFTP. Sites use their saved FTP, FTPS or SFTP settings. Use the tree to browse parent and child folders, filter either pane by name, or enter an absolute remote path.
-- Double-click a folder to enter it or a file to transfer it. Select multiple files for batch transfers. The queue supports cancellation and distinguishes browser transfer progress from remote I/O. The per-file limit is 256 MiB. Without a writable folder handle, downloads go to the browser. For recursive directory sync, use [rsync mode in `ssh_transfer`](#rsync-delta-transfers-and-one-way-directory-sync).
+- Double-click a folder to enter it or a file to transfer it. Select multiple files for batch transfers. The queue supports cancellation and distinguishes browser transfer progress from remote I/O. Without a writable folder handle, downloads go to the browser. For recursive directory sync, use [rsync mode in `ssh_transfer`](#rsync-delta-transfers-and-one-way-directory-sync).
 - Create directories, rename entries, or delete files and empty directories. Confirm before replacing a file. Uploads use a temporary file and rename. Server permissions apply and some servers refuse replacement. Interruptions may leave a `dsh-*.part` file. Links, special files, SFTP glob paths and unrecognized listings are unsupported.
 
 ### Add a remote workspace

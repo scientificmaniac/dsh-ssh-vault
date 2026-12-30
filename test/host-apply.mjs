@@ -2,7 +2,7 @@
  * 集成回归：`apply()` 在假 Host 上下文中能否完成注册，并跟随 DSH 的界面语言。
  *
  * 覆盖三件在真实界面里最容易失效、但单测模块单独跑不到的事：
- * 1. 插件激活时把 7 个工具、1 个命令、设置接口都注册上；
+ * 1. 插件激活时把 8 个工具、1 个命令、设置接口都注册上；
  * 2. `/hosts` 的 description / input.hint 在**注册那一刻**取自 DSH 的 locale 偏好；
  * 3. 用户在设置里切语言后，命令被换一份定义，结果正文也跟着换语言。
  *
@@ -173,7 +173,7 @@ try {
   const zh = harness('zh')
   apply(zh.ctx, { vaultDir, keyProtection: 'file' })
 
-  check('注册 7 个工具', zh.state.tools.length === 7, String(zh.state.tools.length))
+  check('注册 8 个工具', zh.state.tools.length === 8 && zh.state.tools.some(tool => tool.name === 'ssh_workspace'), String(zh.state.tools.length))
   const zhToolNames = zh.state.tools.map((tool) => tool.name)
   check('注册了 ssh_tunnel', zhToolNames.includes('ssh_tunnel'), zhToolNames.join(','))
   check('注册了 ftp_sites 与 ftp', zhToolNames.includes('ftp_sites') && zhToolNames.includes('ftp'), zhToolNames.join(','))
@@ -258,6 +258,9 @@ try {
   check('英文界面下未找到提示为英文', enUnknown.text.includes('Not found: ghost'), enUnknown.text)
 
   // —— 没有显式偏好时保持中文默认 ——
+  // Stop the previous host's delayed preference retries before resetting
+  // the process-wide locale. Otherwise a slow child may switch to English.
+  zh.dispose()
   resetLocaleForTests()
   const fallback = harness(undefined)
   // Node 不接受 OpenSSH 的 -T / -o 参数，用它产生真实的子进程 stderr，测试不发起连接。
@@ -280,7 +283,6 @@ try {
   }
 
   fallback.dispose()
-  zh.dispose()
   // 显式偏好保持到进程结束也无妨；这里恢复默认，便于未来追加用例。
   resetLocaleForTests()
   applyPreference('zh')

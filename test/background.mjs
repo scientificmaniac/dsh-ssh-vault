@@ -4,7 +4,7 @@
  * 用假注册表与假执行器驱动，不需要真实主机，也不需要在 Harness 内运行。
  * 运行：node test/background.mjs
  */
-import { registerSshJob } from '../lib/background.js'
+import { registerSshJob, startBackgroundJob } from '../lib/background.js'
 
 let passed = 0
 const failures = []
@@ -91,6 +91,31 @@ cancelRegistry.started[0].hooks.cancel('killed by request')
 const cancelOutcome = await cancelRegistry.started[0].hooks.done
 check('取消会 abort 信号', capturedSignal?.aborted === true)
 check('取消结算为 killed', cancelOutcome.status === 'killed', JSON.stringify(cancelOutcome))
+
+// A tracked job must not start before its registration is durable.
+const events = []
+const tracked = makeRegistry()
+const tasks = { begin: async ({ kind }) => {
+  events.push(kind)
+  return {
+    running: async id => { await Promise.resolve(); events.push(id) },
+    finish: async status => events.push(status),
+  }
+} }
+const trackedId = await startBackgroundJob(tracked, baseSpec, { tasks, kind: 'command', runner: async spec => {
+  events.push('run')
+  return okRunner(spec)
+} })
+await tracked.started[0].hooks.done
+check('持久登记完成后才执行任务', trackedId === 'ssh-1' && events.join() === 'command,ssh-1,run,completed')
+const blocked = makeRegistry()
+let startedUnexpectedly = false
+const rejected = await startBackgroundJob(blocked, baseSpec, {
+  tasks: { begin: async () => ({ running: async () => { throw new Error('write failed') }, finish: async () => {} }) },
+  kind: 'command', runner: async () => { startedUnexpectedly = true },
+}).catch(error => error)
+await blocked.started[0].hooks.done
+check('登记失败不会运行命令', rejected.message === 'write failed' && !startedUnexpectedly)
 
 console.log(`${passed} 项通过，${failures.length} 项失败`)
 for (const failure of failures) console.error(`FAIL: ${failure}`)

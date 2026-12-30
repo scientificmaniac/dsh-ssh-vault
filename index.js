@@ -21,10 +21,15 @@ import { batchDestinations, copyWithRetry, fileHash, transferOptions, validateTr
 import { createSync, syncFields, validateSync } from './lib/rsync.js'
 import { createSyncDispatcher } from './lib/sync-group.js'
 import { openTerminal } from './lib/terminal.js'
+import { allow, allowFiles } from './lib/access.js'
+import { interactiveTerminals } from './lib/interactive.js'
 import { createRemoteFiles, sftpRunner } from './lib/remote-files.js'
+import { createTransfers } from './lib/resumable.js'
 import { remoteWorkspaces } from './lib/remote-workspace.js'
+import { createWorkspaceFiles } from './lib/workspace-files.js'
 import { Audit, LiveOutput, runBatch } from './lib/operations.js'
-import { registerSshJob } from './lib/background.js'
+import { startBackgroundJob } from './lib/background.js'
+import { TaskCenter } from './lib/task-center.js'
 import { Diagnostics } from './lib/diagnostics.js'
 import {
   DEFAULT_PORTS,
@@ -354,6 +359,9 @@ export function apply(ctx, config = {}) {
       }
       return await execute(args, exec)
     } catch (error) {
+      if (error?.code === 'permission' && !error.audited) {
+        await audit.track(toolName, error.alias, 'denied', exec?.agent?.id, async () => ({ denied: true }))
+      }
       diagnostics.error(`tool:${toolName}`, error, {
         host: args?.host,
         alias: args?.alias,
@@ -385,6 +393,8 @@ export function apply(ctx, config = {}) {
   }, 'ssh-vault: close tunnels')
 
   const fileRequests = new Set()
+  let transfers
+  let interactive
   let vmLinks
   const vault = new Vault({
     dir: vaultDir,
@@ -394,6 +404,8 @@ export function apply(ctx, config = {}) {
     onLock: async () => {
       vmLinks?.clear()
       for (const controller of fileRequests) controller.abort()
+      transfers?.pauseAll()
+      await interactive?.closeAll()
       workspaces.clear()
       savedTunnels.clear()
       await Promise.all(tunnelManager.list().map(({ id }) => tunnelManager.stop({ id })))
@@ -401,10 +413,13 @@ export function apply(ctx, config = {}) {
   })
 
   const workspaces = remoteWorkspaces(ctx, vault, vaultDir)
-  ctx.effect(() => () => {
+  const tasks = new TaskCenter(vault)
+  ctx.effect(() => async () => {
     vmLinks?.clear()
     for (const controller of fileRequests) controller.abort()
     workspaces.clear()
+    await interactive?.closeAll()
+    await tasks.dispose()
     vault.dispose()
   }, 'ssh-vault: clear key cache')
 
@@ -602,7 +617,7 @@ export function apply(ctx, config = {}) {
    * @param bindAddress - 本次调用覆盖的出口源地址。
    * @returns 传给执行层的参数。
    */
-  const connectionFor = async (record, timeoutMs, bindAddress, extraNotes, interactiveAuth = false) => {
+  const connectionFor = async (record, timeoutMs, bindAddress, extraNotes, interactiveAuth = false, model = false) => {
     const askpass = await prepare()
     if (record.auth?.type === 'keyboard-interactive') {
       if (record.jump) throw new Error('Keyboard-interactive requires a direct connection.')
@@ -623,6 +638,7 @@ export function apply(ctx, config = {}) {
       const hops = []
       let target = record
       for (const hop of jumpChain(record, new Map((await vault.list()).map((h) => [h.alias, h])))) {
+        allow(hop, 'jump', model && 'agent')
         if (hop.auth?.type === 'keyboard-interactive') throw new Error('Keyboard-interactive cannot be a jump host.')
         const { value, note } = externalAuth.includes(hop.auth?.type) ? {} : await resolveSecret(hop)
         if (note) extraNotes = [...(extraNotes ?? []), note]
@@ -726,6 +742,7 @@ export function apply(ctx, config = {}) {
       vault, identities, lock: withHostLock,
       getTargets: () => ctx.get('vmControlSsh'),
       terminal: config.localTerminal === true ? async (host, signal) => {
+        allow(host, 'terminal')
         const interactiveAuth = externalAuth.includes(host.auth?.type)
         const connection = await connectionFor({ ...host, hostKeyPolicy: 'strict' }, 0, undefined, undefined, interactiveAuth)
         // Reuse the reviewed record. Never re-resolve a possibly reused alias
@@ -739,7 +756,7 @@ export function apply(ctx, config = {}) {
   const identity = async (args, signal) => withHostLock(args.alias, async () => {
     const record = await requireHost(args.alias)
     return identities(record, args, signal)
-  })
+  }, signal)
 
   // Key maintenance is exposed only in authenticated settings. Never accept
   // private key paths or arbitrary public keys from the browser for these actions.
@@ -777,6 +794,7 @@ export function apply(ctx, config = {}) {
     if (action === 'rotate' && host.auth?.type !== 'password' && (!(cleanupOnly ? usingNew : usingOld) || host.auth.certificatePath)) {
       throw new Error('Rotate the active private key without a certificate, or switch to password login first.')
     }
+    allow(host, 'command', 'write')
     const connection = await connectionFor(host, 30000)
     const remove = async (login) => {
       const result = await runRemote({ ...login, command: revokeScript(old.publicKey, action === 'rotate' ? key.publicKey : undefined, cleanupOnly) })
@@ -841,7 +859,7 @@ export function apply(ctx, config = {}) {
   const runForeground = async (spec, exec) => {
     const { signal } = exec
     const result = await withHostLock(spec.record.alias, () => audit.track('ssh_run', spec.record.alias, 'run', exec.agent?.id,
-      () => runRemote({ ...spec, signal, onData: exec.preview })))
+      () => runRemote({ ...spec, signal, onData: exec.preview })), signal)
     if (result.aborted) {
       const error = new Error(t('msg.cancelledWithOutput', { output: renderRun(result) }))
       error.name = 'AbortError'
@@ -946,6 +964,7 @@ export function apply(ctx, config = {}) {
     execute: async (args, exec) => {
       const action = typeof args.action === 'string' ? args.action : 'list'
       if (['known', 'scan', 'trust', 'forget'].includes(action)) {
+        allow(await requireHost(args.alias), ['trust', 'forget'].includes(action) ? 'manage' : 'agent')
         return JSON.stringify(await identity(args, exec?.signal), null, 2)
       }
       const reveal = args.reveal === true || (args.reveal === undefined && revealByDefault)
@@ -954,7 +973,7 @@ export function apply(ctx, config = {}) {
         return audit.recent(args.alias)
       }
       if (action === 'list') {
-        const hosts = selectHosts(await vault.list(), args)
+        const hosts = selectHosts((await vault.list()).filter(h => !h.access?.denied.includes('agent')), args)
         if (hosts.length === 0) {
           if (args.tag !== undefined || args.query) return 'No matching SSH hosts.'
           return `SSH vault is empty (${vaultDir}). Add a host with ssh_hosts action=add.`
@@ -966,6 +985,7 @@ export function apply(ctx, config = {}) {
       }
       if (action === 'show') {
         const record = await requireHost(args.alias)
+        allow(record, 'agent')
         const lines = [
           `alias: ${record.alias}`,
           `address: ${reveal ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`}`,
@@ -990,7 +1010,9 @@ export function apply(ctx, config = {}) {
         return lines.join('\n')
       }
       if (action === 'remove') {
-        const removed = await vault.remove(args.alias)
+        const current = await vault.get(args.alias)
+        allow(current, 'manage')
+        const removed = current && await vault.remove(args.alias, current)
         return removed
           ? `Removed ${args.alias} from the SSH vault. The known_hosts entry stays; delete it only if the host was rebuilt.`
           : `No host named ${args.alias} exists in the vault.`
@@ -1000,6 +1022,7 @@ export function apply(ctx, config = {}) {
           throw new Error('alias is required for add and update.')
         }
         const existing = await vault.get(args.alias)
+        allow(existing, 'manage')
         if (action === 'add' && existing !== undefined) {
           throw new Error(`Host ${args.alias} already exists. Use action=update to change it, or pick another alias.`)
         }
@@ -1221,6 +1244,7 @@ export function apply(ctx, config = {}) {
       throw new Error('wait_for and detach need a command string, not command_array.')
     }
     const record = await requireHost(args.host)
+    allow(record, 'agent', 'command', (args.sudo === true || typeof args.sudo === 'string') && 'sudo')
     const notes = []
     const kind = shellKind(pickShell(record.shell, args.shell))
     const workdir = typeof args.workdir === 'string' && args.workdir.trim().length > 0 ? args.workdir.trim()
@@ -1265,10 +1289,10 @@ export function apply(ctx, config = {}) {
       if (registry === undefined) {
         throw new Error(t('err.jobsUnavailable'))
       }
-      const connection = await connectionFor(record, 0, args.bindAddress, notes)
+      const connection = await connectionFor(record, 0, args.bindAddress, notes, false, true)
       let jobId
       try {
-        jobId = registerSshJob(registry, {
+        jobId = await startBackgroundJob(registry, {
           ...connection,
           command,
           commandArray,
@@ -1277,7 +1301,7 @@ export function apply(ctx, config = {}) {
           loginShell: args.login_shell === true,
           workdir,
           shell: args.shell,
-        }, { owner: exec.agent?.id, runner: (spec) => audit.track('ssh_run', record.alias, 'background', exec.agent?.id, () => runRemote(spec)) })
+        }, { tasks, kind: 'command', owner: exec.agent?.id, runner: (spec) => audit.track('ssh_run', record.alias, 'background', exec.agent?.id, () => runRemote(spec)) })
       } catch (error) {
         throw new Error(t('err.backgroundRegister', {
           message: error instanceof Error ? error.message : String(error),
@@ -1286,7 +1310,7 @@ export function apply(ctx, config = {}) {
       return { text: `started background job ${jobId}\n`
         + `The command keeps running on ${record.alias}. Read newer output with job_output and stop it with job_kill.` }
     }
-    const connection = await connectionFor(record, callTimeoutMs, args.bindAddress, notes)
+    const connection = await connectionFor(record, callTimeoutMs, args.bindAddress, notes, false, true)
     return runForeground({
       ...connection,
       command,
@@ -1307,6 +1331,8 @@ export function apply(ctx, config = {}) {
     const rsync = args.method === 'rsync'
     validateTransfer(rsync ? { retries: args.retries, limit_kbps: args.limit_kbps } : args)
     const wantsSudo = args.sudo === true
+    allow(record, 'agent', 'read', args.direction !== 'download' && !(rsync && args.dry_run === true) && 'write',
+      wantsSudo && 'sudo', (rsync || wantsSudo || args.upload_progress) && 'command')
     // flatten 只对目录传输有意义；显式传了却没用 recursive 时直接报错，
     // 免得调用方以为已经合并、实际只传了一个文件。
     if (args.flatten !== undefined && args.recursive !== true) {
@@ -1325,7 +1351,7 @@ export function apply(ctx, config = {}) {
     if (!rsync && args.direction === 'download') {
       await mkdir(dirname(local), { recursive: true })
     }
-    const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
+    const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress, undefined, false, true)
     if (args.upload_progress) {
       if (args.direction !== 'upload' || args.recursive) throw new Error('upload_progress requires a single file upload.')
       if (connection.manualAuth) {
@@ -1362,7 +1388,8 @@ export function apply(ctx, config = {}) {
     if (args.run_in_background) {
       const registry = ctx.get('jobs')
       if (!registry) throw new Error(t('err.jobsUnavailable'))
-      const id = registerSshJob(registry, { ...spec, command: operation }, {
+      const id = await startBackgroundJob(registry, { ...spec, command: operation }, {
+        tasks, kind: rsync ? args.dry_run ? 'syncPreview' : 'syncApply' : args.direction,
         owner: exec.agent?.id, runner: rsync ? (options) => withHostLock(record.alias, () => runner(options), options.signal) : runner,
       })
       return { ok: true, text: `started background job ${id}\nRead progress with job_output and stop it with job_kill.` }
@@ -1379,9 +1406,13 @@ export function apply(ctx, config = {}) {
       return { ok, text }
     }
     const verb = args.direction === 'upload' ? 'Uploaded to' : 'Downloaded from'
-    const head = result.exitCode === 0
-      ? `${verb} ${record.alias}: ${args.direction === 'upload' ? `${local} -> ${args.remote}` : `${args.remote} -> ${local}`}`
-      : `Transfer to ${record.alias} failed`
+    const partial = result.partialSuccess === true
+    const route = args.direction === 'upload' ? `${local} -> ${args.remote}` : `${args.remote} -> ${local}`
+    const head = partial
+      ? t('xfer.uploadPartialHead', { alias: record.alias, local, remote: args.remote })
+      : result.exitCode === 0
+        ? `${verb} ${record.alias}: ${route}`
+        : `Transfer to ${record.alias} failed`
     const detail = result.stderr?.trim() || result.failureDetail
     const notes = Array.isArray(result.notes) ? result.notes : []
     const categoryKey = typeof result.category === 'string' ? CATEGORY_MESSAGE[result.category] : undefined
@@ -1390,10 +1421,11 @@ export function apply(ctx, config = {}) {
     const advice = notes.filter((note) => note !== detail)
     if (categoryKey !== undefined) advice.unshift(t(categoryKey))
     const text = terminalText(result, [incomplete, head, detail].filter(Boolean), advice)
-    return { ok: result.exitCode === 0 && !result.timedOut, text }
+    // 复制成功但属性收尾失败属于部分成功：不能报告为完全成功。
+    return { ok: result.exitCode === 0 && !result.timedOut && !partial, ...(partial ? { partialSuccess: true, partial: true } : {}), text }
   }
 
-  const dispatchSync = createSyncDispatcher({ vault, transferOne, jobs: () => ctx.get('jobs'), maxOutputBytes })
+  const dispatchSync = createSyncDispatcher({ vault, transferOne, jobs: () => ctx.get('jobs'), maxOutputBytes, tasks })
   ctx.effect(() => ctx.tools.register(registerTool({
     name: 'ssh_transfer',
     terminal: true,
@@ -1679,7 +1711,7 @@ export function apply(ctx, config = {}) {
       const action = typeof args.action === 'string' ? args.action : 'list'
       const reveal = args.reveal === true || (args.reveal === undefined && revealByDefault)
       if (action === 'list') {
-        const sites = await vault.listSites()
+        const sites = (await vault.listSites()).filter(s => !s.access?.denied.includes('agent'))
         if (sites.length === 0) return t('ftp.sites.empty', { dir: vaultDir })
         return [
           t('ftp.sites.header', { count: sites.length, mode: await vaultKeyMode(vault) }),
@@ -1688,6 +1720,7 @@ export function apply(ctx, config = {}) {
       }
       if (action === 'show') {
         const site = await requireSite(args.alias)
+        allow(site, 'agent')
         const lines = [
           `alias: ${site.alias}`,
           `address: ${reveal ? `${site.host}:${sitePort(site)}` : `${maskHost(site.host)}:${sitePort(site)}`}`,
@@ -1708,12 +1741,15 @@ export function apply(ctx, config = {}) {
         return lines.join('\n')
       }
       if (action === 'remove') {
-        const removed = await vault.removeSite(args.alias)
+        const current = await vault.getSite(args.alias)
+        allow(current, 'manage')
+        const removed = current && await vault.removeSite(args.alias, current)
         return removed ? t('ftp.sites.removed', { alias: args.alias }) : t('ftp.sites.removeMissing', { alias: args.alias })
       }
       if (action === 'add' || action === 'update') {
         if (typeof args.alias !== 'string' || args.alias.trim().length === 0) throw new Error(t('ftp.sites.aliasRequired'))
         const existing = await vault.getSite(args.alias)
+        allow(existing, 'manage')
         if (action === 'add' && existing !== undefined) throw new Error(t('ftp.sites.exists', { alias: args.alias }))
         if (action === 'update' && existing === undefined) throw new Error(t('ftp.sites.missing', { alias: args.alias }))
         const protocol = args.protocol !== undefined ? normalizeProtocol(args.protocol) : (existing?.protocol ?? 'ftp')
@@ -1781,7 +1817,7 @@ export function apply(ctx, config = {}) {
         if (typeof next.username !== 'string' || next.username.trim().length === 0) {
           throw new Error(t('ftp.sites.usernameRequired'))
         }
-        const saved = await vault.putSite(next)
+        const saved = await vault.putSite(next, { expected: existing })
         const warnings = []
         if (saved.auth?.type !== 'agent' && (saved.auth?.type !== 'password' || saved.auth.password === undefined) && saved.credentialRef === undefined && saved.auth?.type !== 'key') {
           warnings.push(t('ftp.sites.noCredential'))
@@ -1854,10 +1890,10 @@ export function apply(ctx, config = {}) {
    */
   const runSiteOperation = async ({
     site, operation, remotePath, localPath, targetPath, mode,
-    recursive = false, createDirs = false, bindAddress, timeoutMs, signal, resume, limitKbps,
+    recursive = false, createDirs = false, bindAddress, timeoutMs, signal, resume, limitKbps, largeTransfer,
   }) => {
     const { value: password, note } = await resolveSitePassword(site)
-    const effectiveTimeout = normalizeFtpTimeout(timeoutMs)
+    const effectiveTimeout = largeTransfer ? 86400000 : normalizeFtpTimeout(timeoutMs)
     const notes = note === undefined ? [] : [note]
     const common = {
       site,
@@ -1927,6 +1963,7 @@ export function apply(ctx, config = {}) {
   const probeSite = async (alias, timeoutMs) => {
     try {
       const site = await vault.getSite(alias)
+      allow(site, 'read')
       if (site === undefined) return { ok: false, detail: t('ftp.sites.missing', { alias }), notes: [], exitCode: null }
       // 从站点根开始列：rootPath 若写错，这里就会直接暴露出来。
       const remotePath = resolveRemotePath('', site.rootPath)
@@ -2055,6 +2092,7 @@ export function apply(ctx, config = {}) {
     execute: async (args, exec) => {
       const action = typeof args.action === 'string' ? args.action : 'list'
       const site = await requireSite(args.site)
+      allowFiles(site, action, true)
       const cwd = exec.agent?.session?.header?.cwd
       const siteOperation = (options) => audit.track('ftp', site.alias, action, exec.agent?.id, () => runSiteOperation(options))
       const toLocal = (value) => (isAbsolute(value) || cwd === undefined ? value : resolve(cwd, value))
@@ -2266,14 +2304,15 @@ export function apply(ctx, config = {}) {
   const probeOne = async (args, exec) => {
     const record = await requireHost(args.host)
     const effectiveShell = pickShell(record.shell, args.shell)
-    const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
+    allow(record, 'agent', 'command')
+    const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress, undefined, false, true)
     const result = await withHostLock(record.alias, () => audit.track('ssh_probe', record.alias, 'probe', exec.agent?.id, () => runRemote({
       ...connection,
       command: buildFullProbeScript(effectiveShell),
       onData: exec.preview,
       shell: args.shell,
       signal: exec.signal,
-    })))
+    })), exec.signal)
     if (result.aborted) throw new Error(t('err.probeCancelled', { output: renderRun(result) }))
     const reachable = result.exitCode === 0 && !result.timedOut
     const endpoint = revealByDefault ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`
@@ -2466,6 +2505,7 @@ export function apply(ctx, config = {}) {
 
       if (args.action !== 'start') throw new Error('Unknown tunnel action.')
       const record = await requireHost(args.host)
+      allow(record, 'tunnel', !exec.restore && 'agent')
       const forwards = Array.isArray(args.forwards)
         ? args.forwards
         : (typeof args.forwards === 'string' && args.forwards.length > 0 ? [args.forwards] : [])
@@ -2476,17 +2516,17 @@ export function apply(ctx, config = {}) {
       const notes = []
       let policy = {}
       const effectiveShell = pickShell(record.shell, args.shell)
-      const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress)
+      const connection = await connectionFor(record, normalizeTimeout(args.timeoutMs), args.bindAddress, undefined, false, !exec.restore)
 
       // 先读 sshd 的转发策略。AllowTcpForwarding no 时现在就把「改什么、怎么改」说清楚，
       // 而不是等 ssh 打出 administratively prohibited 再让模型猜。
-      if (!connection.manualAuth && shellKind(effectiveShell) === 'posix') {
+      if (!record.access?.denied.includes('command') && !connection.manualAuth && shellKind(effectiveShell) === 'posix') {
         const probe = await withHostLock(record.alias, () => runRemote({
           ...connection,
           command: buildSshdProbeCommand(),
           shell: args.shell,
           signal: exec.signal,
-        }))
+        }), exec.signal)
         if (probe.exitCode === 0 && typeof probe.stdout === 'string' && probe.stdout.trim().length > 0) {
           const forwarding = parseSshdForwarding(probe.stdout)
           policy = { ...forwarding, user: record.username }
@@ -2592,6 +2632,7 @@ export function apply(ctx, config = {}) {
   const probeHost = async (alias, timeoutMs, refreshOs = true) => {
     try {
       const record = await requireHost(alias)
+      allow(record, 'command')
       if (!refreshOs && record.vmLink) return { ok: false, detail: t('compat.error.linked'), notes: [] }
       const connection = await connectionFor(record, normalizeTimeout(timeoutMs), undefined)
       const cached = cachedRemoteOs(record)
@@ -2693,21 +2734,50 @@ export function apply(ctx, config = {}) {
     }
   }
 
+  const connect = async (source, alias, operation, model = false) => {
+    const record = await (source === 'host' ? requireHost(alias) : requireSite(alias))
+    allowFiles(record, operation, model)
+    const sftp = source === 'host' || record.protocol === 'sftp'
+    const run = sftp
+      ? sftpRunner(await connectionFor(record, defaultTimeoutMs, undefined, undefined, false, model), config.sftpExecutable ?? 'sftp')
+      : options => runSiteOperation({ ...options, site: record })
+    const revalidate = async () => {
+      const next = await (source === 'host' ? requireHost(alias) : requireSite(alias))
+      if (JSON.stringify(next) !== JSON.stringify(record)) throw new Error('Connection changed. Refresh first.')
+    }
+    return { record, sftp, run, revalidate }
+  }
+  transfers = createTransfers({ vault, tasks, connect, lock: withHostLock, audit,
+    authorize: async cp => {
+      const record = await (cp.source === 'host' ? requireHost(cp.alias) : requireSite(cp.alias))
+      allowFiles(record, cp.upload ? 'upload' : 'download')
+      return record
+    } })
+  const remoteFiles = createRemoteFiles({
+    connect, transfers, lock: withHostLock, workspace: workspaces.prepare, audit, tasks, timeoutMs: normalizeTimeout(defaultTimeoutMs),
+  })
+  const workspaceFiles = createWorkspaceFiles(workspaces, remoteFiles)
+  ctx.effect(() => ctx.tools.register(registerTool(workspaceFiles.tool)))
+
   // —— 设置界面的管理接口：口令经 HTTP body 提交，不进入会话日志 ——
   ctx.inject(['webServer'], (webCtx) => {
-    const remoteFiles = createRemoteFiles({
-      lock: withHostLock, workspace: workspaces.prepare, audit, timeoutMs: normalizeTimeout(defaultTimeoutMs),
-      connect: async (source, alias) => {
-        const record = await (source === 'host' ? requireHost(alias) : requireSite(alias))
-        const sftp = source === 'host' || record.protocol === 'sftp'
-        const run = sftp
-          ? sftpRunner(await connectionFor(record, defaultTimeoutMs), config.sftpExecutable ?? 'sftp')
-          : options => runSiteOperation({ ...options, site: record })
-        return { record, sftp, run }
+    interactive = interactiveTerminals({
+      vault, tasks, audit,
+      provider: peer => config.embeddedTerminal !== false && (peer
+        ? peer.principal?.kind === 'owner' && !peer.signal?.aborted
+        : typeof ctx.get('connection')?.requestRejection === 'function')
+        ? ctx.get('subprocess') : undefined,
+      connect: async (alias, interactiveAuth) => {
+        const record = await requireHost(alias)
+        allow(record, 'terminal')
+        const connection = await connectionFor(record, 0, undefined, undefined, interactiveAuth)
+        return { ...connection, interactiveAuth }
       },
     })
+    webCtx.effect(() => () => interactive.closeAll(), 'ssh-vault: close embedded terminals')
     const api = createVaultApi({
-      remoteFiles, fileRequests, remoteFolders: workspaces.list,
+      remoteFiles, fileRequests, remoteFolders: workspaces.list, tasks, transfers, interactive, workspaceFiles,
+      onAccess: () => workspaces.clear(),
       vault,
       vaultDir,
       audit,
@@ -2715,6 +2785,7 @@ export function apply(ctx, config = {}) {
       manageKey,
       terminal: config.localTerminal === true ? async (alias, interactiveAuth) => {
         const record = await requireHost(alias)
+        allow(record, 'terminal')
         const connection = await connectionFor(record, 0, undefined, undefined, interactiveAuth)
         return openTerminal({ ...connection, interactiveAuth })
       } : undefined,
@@ -2730,7 +2801,7 @@ export function apply(ctx, config = {}) {
       // connection 服务缺失时（非 Web 组合）退回放行，由宿主自身的鉴权层兜底。
       requestRejection: (req) => ctx.get('connection')?.requestRejection?.(req),
     })
-    webCtx.effect(() => webCtx.webServer.register({ kind: 'prefix', path: API_PREFIX, handler: api }))
+    webCtx.effect(() => webCtx.webServer.register({ kind: 'prefix', path: API_PREFIX, auth: 'required', handler: api }))
   })
 
   // —— 对话里的 `/ssh <别名>` 快捷调用 ——
@@ -2841,8 +2912,10 @@ export function apply(ctx, config = {}) {
             execLines.push(`${alias}  $ ${remoteCommand}`)
             const record = await requireHost(alias)
             // 命令以 sudo 开头就预置 sudo 缓存：否则非交互 SSH 下会干等密码直到超时。
+            allow(record, 'command')
             let sudoPassword
             if (/^\s*sudo(\s|$)/.test(remoteCommand) && shellKind(record.shell) === 'posix') {
+              allow(record, 'sudo')
               const resolved = await resolveSudoPassword(record)
               sudoPassword = resolved.value
             }

@@ -75,7 +75,7 @@ window.__ModuleLoader__.load({
         fmPick: '选择此目录',
         fmCreate: '新建独立工作区',
         fmCreated: '工作区已添加',
-        fmStaging: '通过 SSH Vault 工具读写远端。工作区内的本地目录用于暂存，文件不会自动同步。',
+        fmStaging: '从会话环境打开关联目录可直接编辑远端文件。本地暂存目录不会自动同步。',
         fmStale: '环境已变化，请重新打开后再试',
         fmExisting: '此目录已在环境中',
         fmUnknown: '本地文件操作失败',
@@ -97,6 +97,156 @@ window.__ModuleLoader__.load({
         fmLast: '返回上一页',
         fmForward: '前进',
         fmNewHint: '文件夹名称',
+        secTitle: '连接安全',
+        secRestricted: '权限受限',
+        secHint: '勾选即允许。文件写入还需要读取权限。任意命令和交互终端仍拥有远端账号的权限。限制任一项后，仅可在设置中修改此连接。',
+        sec_agent: '允许模型工具访问',
+        sec_read: '浏览和下载',
+        sec_write: '写入和删除',
+        sec_command: '命令和探测',
+        sec_terminal: '交互终端',
+        sec_sudo: '插件代办 sudo',
+        sec_jump: '作为跳板机',
+        sec_tunnel: '建立隧道',
+        secReadOnly: '仅浏览和下载',
+        secFull: '全部允许',
+        secExpires: '登录密钥到期日（UTC）',
+        secDays: '提前提醒天数',
+        secExpiryHint: '手动设置，仅在连接列表提醒。不会自动撤销密钥。',
+        secDue: '密钥到期还剩 {n} 天',
+        secExpired: '密钥已到期',
+        auditQuery: '搜索工具、操作或操作者',
+        auditStatus: '全部结果',
+        auditFrom: '开始日期（UTC）',
+        auditTo: '结束日期（UTC）',
+        auditMore: '下一页',
+        auditBack: '上一页',
+        auditTotal: '第 {page} 页，共 {n} 条',
+        audit_ok: '成功',
+        audit_failed: '失败',
+        audit_denied: '拒绝',
+        audit_timeout: '超时',
+        audit_cancelled: '取消',
+        wsOpen: '打开远端工作区',
+        wsLive: '直接读写远端',
+        wsEmpty: '还没有关联目录。请在文件管理器选择连接并打开一个目录。',
+        wsLink: '关联当前目录',
+        wsLinkHint: '把当前目录加入远端工作区列表，并在 Host 建立空的本地暂存目录？不会自动复制文件。',
+        wsSelect: '选择关联目录',
+        wsSearch: '在工作区搜索文件名',
+        wsSearchGo: '搜索',
+        wsPartial: '已扫描 {count} 个目录，结果不完整。请缩小范围。',
+        wsResult: '已扫描 {count} 个目录',
+        wsCreate: '新建文本文件',
+        wsFolder: '当前目录',
+        wsPreview: '从左侧选择文件进行编辑，或新建文本文件。',
+        wsHint: '保存会直接写入远端。DSH 自带的本地文件工具仍然使用暂存目录。',
+        wsUse: '使用左侧目录树或搜索文件名，按回车搜索整个工作区。',
+        wsRename: '输入新名称',
+        wsName: '输入文本文件名',
+        wsReadError: '无法读取目录，点击刷新重试。',
+        ptyTitle: '内嵌 SSH 终端',
+        ptyReady: '使用当前主机的账号启动交互式 SSH。关闭窗口或锁定保险库将断开会话。',
+        ptyStart: '连接终端',
+        ptyConnecting: '正在连接…',
+        ptyConnected: '已连接终端',
+        ptyClosed: '会话已结束',
+        ptyFailed: '终端已断开或无法启动。请检查主机连接、权限和 DSH 终端服务。',
+        ptyCloseAsk: '断开当前 SSH 会话？正在运行的程序可能受到影响。',
+        ptyClear: '清屏',
+        ptyReconnect: '重新连接',
+        ptyPaste: '粘贴多行内容可能立即执行命令，仍要粘贴吗？',
+        ptyDisconnected: '断开连接',
+        ptyKeyboard: '按键直接发送至 SSH。手动验证可在终端输入口令或验证码。',
+        fmPause: '暂停',
+        fmPaused: '已暂停',
+        fmResume: '续传',
+        fmDiscard: '丢弃断点',
+        fmDiscardAsk: '删除 Host 上的暂存文件和远端上传临时副本？不会删除目标文件。',
+        fmDiscardLocal: '远端清理失败。仅丢弃 Host 断点？远端可能留有 .part 文件。',
+        fmVerifying: '校验中',
+        fmResumeMode: '分块续传',
+        fmResumeAsk: '启用断点续传？超过 32 MiB 的文件会自动使用此模式。Host 会暂存未加密的文件，校验时最多需要两倍磁盘空间。暂停后会保留副本，直到传输成功或手动丢弃。',
+        fmReselect: '请重新选择原上传文件。',
+        fmNeedStorage: '浏览器不支持安全分块存储。请使用本机或 HTTPS 页面，并允许浏览器使用存储空间。',
+        fmNoSpace: 'Host 暂存目录磁盘空间不足。',
+        fmMismatch: '断点或文件内容不匹配。请核对原文件，必要时丢弃断点重新传输。',
+        fmLargeLimit: '分块传输的单文件上限为 64 GiB。',
+        fmCache: 'Host 暂存 {size}',
+        fmLocalResume: '将使用当前选定的本地目录，未选择目录时将交给浏览器保存。',
+        fmChooseSame: '选择原文件并继续',
+        tcTarget: '连接',
+        tc: '任务中心',
+        tcOpen: '展开任务中心',
+        tcFold: '返回文件',
+        tcSearch: '筛选别名、文件名或任务 ID',
+        tcAll: '全部',
+        tcActive: '进行中',
+        tcIssues: '需要处理',
+        tcDone: '已结束',
+        tcType: '任务',
+        tcWhen: '开始时间',
+        tcHosts: '{count} 台主机',
+        tcCancel: '请求停止此任务？已经写入的数据不会回滚，远端命令可能仍在运行。',
+        tcClear: '清除已结束的任务历史？可续传的任务将保留。',
+        tcHint: '重启后保留最近 200 条已结束记录。中断的命令不会自动重跑，请先核对远端结果。',
+        tcInterrupt: 'Host 已退出，远端结果未知。请先核对，再决定是否重试。',
+        tcSync: '请重新预览同步并获取新的确认码。',
+        tcJob: '本次 Host 的输出可通过原会话的 job_output 查看。',
+        tcSent: 'Host 已发送文件，请检查本地保存结果。',
+        tcExit: '退出码 {code}',
+        tcCancelled: '已发出取消请求，远端结果请另行核对。',
+        tcTime: '耗时 {time}',
+        tcJobId: '任务 ID',
+        tcEmpty: '没有符合条件的任务',
+        tcCount: '进行中 {active} · 共 {count} 项',
+        tc_command: 'SSH 命令',
+        tc_upload: 'SSH 上传',
+        tc_download: 'SSH 下载',
+        tc_syncPreview: '同步预览',
+        tc_syncApply: '执行同步',
+        tc_webUpload: '文件上传',
+        tc_webDownload: '文件下载',
+        tc_terminal: '交互终端',
+        tc_queued: '排队中',
+        tc_running: '运行中',
+        tc_cancelling: '正在取消',
+        tc_completed: '已完成',
+        tc_cancelled: '已取消',
+        tc_interrupted: '已中断',
+        tc_failed: '失败',
+        tc_paused: '已暂停',
+        tc_timeout: '操作超时',
+        tc_transport: '连接中断',
+        tc_registration: '任务登记失败',
+        editOpen: '在线编辑',
+        editDraft: '草稿',
+        editPreview: '预览差异',
+        editSave: '确认保存',
+        editBack: '继续编辑',
+        editSaved: '已保存并校验',
+        editDirty: '未保存',
+        editLines: '{count} 行',
+        editNoNewline: '末尾无换行',
+        editGap: '省略 {count} 行相同内容',
+        editUnchanged: '没有改动',
+        editDiscard: '放弃未保存的修改？',
+        editReload: '载入远端版本',
+        editRebase: '保留草稿继续合并',
+        editCompareLatest: '最新远端 → 草稿',
+        editCompareOriginal: '打开时 → 最新远端',
+        editCompare: '远端 → 草稿',
+        editConflict: '检测到冲突，未覆盖远端。请对照最新版本，手动合并后重新预览。',
+        editRebased: '已保留草稿。请手动合并远端改动，再预览并确认保存。',
+        editDownload: '下载草稿',
+        editUnsupported: '仅支持 UTF-8 文本和统一的 LF 或 CRLF 换行格式。',
+        editTooLarge: '在线编辑上限为 192 KiB、8,000 行。',
+        editUnavailable: '文件已变更、被移除或不再可编辑，请刷新目录。',
+        editUnverified: '远端已改名，但回读校验未完成。请重新打开文件核对。',
+        editStage: '临时副本校验失败，未替换原文件。',
+        editSaving: '正在校验并保存…',
+        editLimitHint: 'UTF-8 · 最多 192 KiB / 8,000 行',
+        editReviewHint: '将用临时副本替换原文件，所有者和访问权限可能变化。',
         vaultTools: '保险库管理',
         sshConfig: 'SSH 配置',
         importShort: '导入',
@@ -423,7 +573,7 @@ window.__ModuleLoader__.load({
         fmPick: 'Choose this folder',
         fmCreate: 'Create separate workspace',
         fmCreated: 'Workspace added',
-        fmStaging: 'Use SSH Vault tools for remote files. The local workspace folder is staging space and does not sync automatically.',
+        fmStaging: 'Open a linked folder from the session environment to edit remote files directly. Local staging does not sync automatically.',
         fmStale: 'The environment changed. Reopen it and try again.',
         fmExisting: 'This folder is already in the environment',
         fmUnknown: 'Local file operation failed',
@@ -445,6 +595,156 @@ window.__ModuleLoader__.load({
         fmLast: 'Back',
         fmForward: 'Forward',
         fmNewHint: 'Folder name',
+        secTitle: 'Connection security',
+        secRestricted: 'Restricted',
+        secHint: 'Checked actions are allowed. File writes also require read access. Commands and terminals retain the remote account’s privileges. Restricted connections can only be edited in Settings.',
+        sec_agent: 'Allow agent tools',
+        sec_read: 'Browse and download',
+        sec_write: 'Write and delete',
+        sec_command: 'Commands and probes',
+        sec_terminal: 'Interactive terminal',
+        sec_sudo: 'Plugin-assisted sudo',
+        sec_jump: 'Use as a jump host',
+        sec_tunnel: 'Start tunnels',
+        secReadOnly: 'Browse and download only',
+        secFull: 'Allow all',
+        secExpires: 'Login key expiry (UTC)',
+        secDays: 'Reminder days',
+        secExpiryHint: 'Set manually for a reminder in this list. Keys are never revoked automatically.',
+        secDue: 'Key expires in {n} days',
+        secExpired: 'Key expired',
+        auditQuery: 'Search tools, actions or owners',
+        auditStatus: 'All outcomes',
+        auditFrom: 'From (UTC)',
+        auditTo: 'Through (UTC)',
+        auditMore: 'Next',
+        auditBack: 'Previous',
+        auditTotal: 'Page {page} · {n} events',
+        audit_ok: 'Success',
+        audit_failed: 'Failed',
+        audit_denied: 'Denied',
+        audit_timeout: 'Timeout',
+        audit_cancelled: 'Cancelled',
+        wsOpen: 'Open remote workspace',
+        wsLive: 'Live remote files',
+        wsEmpty: 'No linked folders yet. Select a connection and open a directory in the file manager.',
+        wsLink: 'Link current folder',
+        wsLinkHint: 'Link this folder and prepare an empty local staging directory on the Host? Files will stay remote.',
+        wsSelect: 'Select linked folder',
+        wsSearch: 'Search workspace by name',
+        wsSearchGo: 'Search',
+        wsPartial: 'Scanned {count} folders. Results are partial. Narrow the search.',
+        wsResult: 'Scanned {count} folders',
+        wsCreate: 'New text file',
+        wsFolder: 'Current folder',
+        wsPreview: 'Select a file to edit or create a text file.',
+        wsHint: 'Saves go directly to the remote host. Built-in local file tools still use staging.',
+        wsUse: 'Browse the tree or press Enter to search the workspace by name.',
+        wsRename: 'Enter a new name',
+        wsName: 'Enter the text file name',
+        wsReadError: 'Cannot read this folder. Refresh to retry.',
+        ptyTitle: 'Embedded SSH terminal',
+        ptyReady: 'Start interactive SSH with this host’s account. Closing the window or locking the vault disconnects the session.',
+        ptyStart: 'Connect',
+        ptyConnecting: 'Connecting…',
+        ptyConnected: 'Terminal connected',
+        ptyClosed: 'Session ended',
+        ptyFailed: 'The terminal disconnected or could not start. Check the connection, permissions and DSH terminal service.',
+        ptyCloseAsk: 'Disconnect this SSH session? Running programs may be affected.',
+        ptyClear: 'Clear screen',
+        ptyReconnect: 'Reconnect',
+        ptyPaste: 'Pasting multiple lines may run commands immediately. Paste anyway?',
+        ptyDisconnected: 'Disconnect',
+        ptyKeyboard: 'Keystrokes go directly to SSH. Manual login accepts a password or one-time code in the terminal.',
+        fmPause: 'Pause',
+        fmPaused: 'Paused',
+        fmResume: 'Resume',
+        fmDiscard: 'Discard',
+        fmDiscardAsk: 'Remove the Host cache and any staged upload? The destination file will be kept.',
+        fmDiscardLocal: 'Remote cleanup failed. Discard only the Host cache? A remote .part file may remain.',
+        fmVerifying: 'Verifying',
+        fmResumeMode: 'Resumable',
+        fmResumeAsk: 'Use resumable transfer? Files over 32 MiB use this mode automatically. The Host keeps an unencrypted temporary copy and may need twice the file size to verify it. Paused copies remain until completion or discard.',
+        fmReselect: 'Select the original upload file again.',
+        fmNeedStorage: 'Use a local or HTTPS page with browser storage enabled for resumable transfers.',
+        fmNoSpace: 'The Host transfer cache is out of disk space.',
+        fmMismatch: 'The content does not match the checkpoint. Check the original file or discard the checkpoint and restart.',
+        fmLargeLimit: 'Resumable transfers support files up to 64 GiB.',
+        fmCache: 'Host cache {size}',
+        fmLocalResume: 'Uses the selected local directory or the browser download manager.',
+        fmChooseSame: 'Select original and resume',
+        tcTarget: 'Connection',
+        tc: 'Task center',
+        tcOpen: 'Expand task center',
+        tcFold: 'Back to files',
+        tcSearch: 'Filter by alias, file or job ID',
+        tcAll: 'All',
+        tcActive: 'In progress',
+        tcIssues: 'Needs attention',
+        tcDone: 'Finished',
+        tcType: 'Task',
+        tcWhen: 'Started',
+        tcHosts: '{count} hosts',
+        tcCancel: 'Stop this task? Existing changes will remain. The remote command may still be running.',
+        tcClear: 'Clear history for finished tasks? Resumable transfers will be kept.',
+        tcHint: 'The last 200 finished tasks survive restarts. Check remote results before rerunning interrupted commands.',
+        tcInterrupt: 'Host stopped. Check the remote result before retrying.',
+        tcSync: 'Preview the sync again to obtain a new confirmation.',
+        tcJob: 'Use job_output in the original session to read output from this host instance.',
+        tcSent: 'The host sent the file. Check the local save separately.',
+        tcExit: 'Exit code {code}',
+        tcCancelled: 'Cancellation requested. Check remote changes separately.',
+        tcTime: 'Duration {time}',
+        tcJobId: 'Job ID',
+        tcEmpty: 'No matching tasks',
+        tcCount: '{active} active · {count} total',
+        tc_command: 'SSH command',
+        tc_upload: 'SSH upload',
+        tc_download: 'SSH download',
+        tc_syncPreview: 'Sync preview',
+        tc_syncApply: 'Sync apply',
+        tc_webUpload: 'File upload',
+        tc_webDownload: 'File download',
+        tc_terminal: 'Terminal',
+        tc_queued: 'Queued',
+        tc_running: 'Running',
+        tc_cancelling: 'Cancelling',
+        tc_completed: 'Completed',
+        tc_cancelled: 'Cancelled',
+        tc_interrupted: 'Interrupted',
+        tc_failed: 'Failed',
+        tc_paused: 'Paused',
+        tc_timeout: 'Timed out',
+        tc_transport: 'Connection lost',
+        tc_registration: 'Registration failed',
+        editOpen: 'Edit text',
+        editDraft: 'Draft',
+        editPreview: 'Preview diff',
+        editSave: 'Confirm save',
+        editBack: 'Continue editing',
+        editSaved: 'Saved and verified',
+        editDirty: 'Unsaved',
+        editLines: '{count} lines',
+        editNoNewline: 'No final newline',
+        editGap: '{count} unchanged lines',
+        editUnchanged: 'No changes',
+        editDiscard: 'Discard unsaved changes?',
+        editReload: 'Load remote version',
+        editRebase: 'Keep draft and merge',
+        editCompareLatest: 'Latest remote → draft',
+        editCompareOriginal: 'Original → latest remote',
+        editCompare: 'Remote → draft',
+        editConflict: 'Conflict detected. The remote file was left untouched. Compare versions, merge your changes and preview again.',
+        editRebased: 'Draft retained. Merge remote changes manually, then review and confirm.',
+        editDownload: 'Download draft',
+        editUnsupported: 'Use UTF-8 text with consistent LF or CRLF line endings.',
+        editTooLarge: 'Editing is limited to 192 KiB and 8,000 lines.',
+        editUnavailable: 'The file changed, disappeared or is no longer editable. Refresh the directory.',
+        editUnverified: 'The file was renamed but could not be verified. Reopen it to check the result.',
+        editStage: 'Staged file verification failed. The original was left untouched.',
+        editSaving: 'Checking and saving…',
+        editLimitHint: 'UTF-8 · up to 192 KiB / 8,000 lines',
+        editReviewHint: 'A staged copy will replace the file. Ownership and access rights may change.',
         vaultTools: 'Vault management',
         sshConfig: 'SSH config',
         importShort: 'Import',
@@ -867,6 +1167,7 @@ window.__ModuleLoader__.load({
     }
 
     const GLYPHS = {
+      pause: 'M8 5v14m8-14v14',
       tree: 'M3 3h6v5H3ZM13 9h8v5h-8ZM13 17h8v5h-8ZM6 8v11h7M6 11h7',
       cloudFolder: 'M13 18H4a2 2 0 0 1-2-2V5a1 1 0 0 1 1-1h6l2 3h9a1 1 0 0 1 1 1v3M11 19a3 3 0 0 1 1.9-5.3 4 4 0 0 1 7.6.8 2.8 2.8 0 0 1-.4 5.5h-7.2A3 3 0 0 1 11 19Z',
       monitor: 'M3 4h18v13H3ZM12 17v4M8 21h8',
@@ -1247,7 +1548,7 @@ window.__ModuleLoader__.load({
         const envelope = await response.json()
         if (envelope && envelope.ok === true) return { ok: true, value: envelope.value }
         const message = envelope && envelope.error && envelope.error.message ? envelope.error.message : t('transportError')
-        return { ok: false, error: message }
+        return { ok: false, error: message, code: envelope?.error?.code, details: envelope?.error?.details }
       } catch {
         return { ok: false, error: t('transportError') }
       }
@@ -1334,11 +1635,44 @@ window.__ModuleLoader__.load({
     }
 
     /** SSH 和 FTP 共用双行列表，敏感操作放在更多菜单。 */
-    function ConnectionRow({ host, site, health, test, onTest, onEdit, onRemove, actions, choice }) {
+    function SecurityPanel({ record, source, close, reload }) {
+      const t = useT()
+      const [form, set] = useState(record.security)
+      const [busy, wait] = useState(false)
+      const [error, fail] = useState('')
+      const keys = ['agent', 'read', 'write', ...(source === 'host' ? ['command', 'terminal', 'sudo', 'jump', 'tunnel'] : [])]
+      const change = patch => set(old => ({ ...old, ...patch }))
+      const save = async e => {
+        e.preventDefault()
+        wait(true)
+        const result = await call('security', { ...form, source, alias: record.alias, days: Number(form.days), confirm: true }, t)
+        if (result.ok) { close(); await reload() }
+        else { fail(result.error); wait(false) }
+      }
+      return h('form', { className: 'sv-panels', onSubmit: save },
+        h('strong', null, t('secTitle') + ' · ' + record.alias),
+        h('div', { style: S.hint }, t('secHint')),
+        h('div', { style: S.row }, [['secReadOnly', keys.filter(k => k !== 'read')], ['secFull', []]].map(([label, denied]) =>
+          h('button', { type: 'button', key: label, className: 'sv-btn', onClick: () => change({ denied }) }, t(label)))),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(155px,1fr))', gap: 10 } },
+          keys.map(key => h('label', { key }, h('input', { type: 'checkbox', checked: !form.denied.includes(key),
+            onChange: e => change({ denied: e.target.checked ? form.denied.filter(k => k !== key) : [...form.denied, key] }) }), ' ', t('sec_' + key)))),
+        h('div', { style: S.row },
+          h('label', null, t('secExpires'), h('input', { style: S.input, type: 'date', value: form.expires, onChange: e => change({ expires: e.target.value }) })),
+          h('label', null, t('secDays'), h('input', { style: S.input, type: 'number', required: true, min: 0, max: 365, value: form.days, onChange: e => change({ days: e.target.value }) }))),
+        h('div', { style: S.hint }, t('secExpiryHint')),
+        error && h('div', { style: S.error }, error),
+        h('div', { style: S.row },
+          h('button', { type: 'submit', className: 'sv-btn', style: S.primary, disabled: busy }, t('save')),
+          h('button', { type: 'button', className: 'sv-btn', disabled: busy, onClick: close }, t('cancel'))))
+    }
+
+    function ConnectionRow({ host, site, health, test, onTest, onEdit, onRemove, actions, choice, reload }) {
       const t = useT()
       const [expanded, setExpanded] = useState(false)
       const [showTest, setShowTest] = useState(false)
       const [showFiles, setShowFiles] = useState(false)
+      const [securityOpen, setSecurityOpen] = useState(false)
       const nameRef = useRef(null)
       const record = host ?? site
       const running = test?.status === 'running'
@@ -1380,12 +1714,17 @@ window.__ModuleLoader__.load({
             : h(ConnectionMenu, { alias: record.alias },
               h('button', { className: 'sv-btn', onClick: toggle }, icon('info'), t('details')),
               h('button', { className: 'sv-btn', onClick: () => onEdit(nameRef.current) }, icon('edit'), t('edit')),
+              record.security && h('button', { className: 'sv-btn', onClick: () => setSecurityOpen(true) }, icon('info'), t('secTitle')),
               actions,
               h('hr'),
               h('button', { className: 'sv-btn', style: { color: C.bad }, onClick: onRemove }, icon('remove'), t('remove')))),
         showFiles && h(FilesDialog, { queue: transfers, initial: { alias: record.alias, source: site ? 'site' : 'host' },
           close: () => setShowFiles(false) }),
         h('div', { className: 'sv-extra' },
+          record.security?.denied.length > 0 && h('small', null, t('secRestricted')),
+          record.security?.due !== undefined && h('strong', { style: S.badText },
+            t(record.security.due < 0 ? 'secExpired' : 'secDue', { n: record.security.due }) + ' · ' + record.security.expires),
+          securityOpen && h(SecurityPanel, { record, source: site ? 'site' : 'host', close: () => setSecurityOpen(false), reload }),
           host?.pendingCleanup ? h('strong', { style: S.badText }, t('cleanupBadge')) : null,
           site?.protocol === 'ftp' ? h('strong', { style: S.badText }, t('siteCleartextBadge')) : null,
           site?.insecure ? h('strong', { style: S.badText }, t('siteInsecureBadge')) : null,
@@ -1893,9 +2232,10 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(false)
       const [alias, setAlias] = useState('')
       const [error, setError] = useState('')
-      const refresh = async (enabled) => {
+      const [filter, setFilter] = useState({})
+      const refresh = async (enabled, offset = 0) => {
         setBusy(true)
-        const result = await call('audit', { alias: alias.trim(), enabled }, t)
+        const result = await call('audit', { ...filter, alias: alias.trim(), enabled, offset }, t)
         if (result.ok) setView(result.value)
         setError(result.ok ? '' : result.error)
         setBusy(false)
@@ -1908,9 +2248,17 @@ window.__ModuleLoader__.load({
           onChange: (e) => refresh(e.target.checked) }), t('auditEnabled')),
         view?.enabled ? h('div', { style: S.row },
           h('input', { style: { ...S.input, flex: 1 }, value: alias, placeholder: t('auditAlias'), onChange: (e) => setAlias(e.target.value) }),
+          ...['query', 'from', 'to'].map(k => h('label', { key: k }, t({ query: 'auditQuery', from: 'auditFrom', to: 'auditTo' }[k]),
+            h('input', { style: S.input, type: k === 'query' ? 'search' : 'date', value: filter[k] || '',
+              onChange: e => setFilter({ ...filter, [k]: e.target.value }) }))),
+          h('select', { style: S.input, value: filter.status || '', onChange: e => setFilter({ ...filter, status: e.target.value }) },
+            ['', 'ok', 'failed', 'denied', 'timeout', 'cancelled'].map(k => h('option', { key: k, value: k }, t(k ? 'audit_' + k : 'auditStatus')))),
           h('button', { style: S.button, disabled: busy, onClick: () => refresh() }, t('auditRead')),
           h('button', { style: S.button, disabled: busy || !view.entries.length, onClick: () =>
             downloadText('ssh-audit.jsonl', view.entries.map((e) => JSON.stringify(e)).join('\n') + '\n') }, t('auditDownload'))) : null,
+        view?.enabled && h('div', { style: S.row }, t('auditTotal', { page: view.offset / 50 + 1, n: view.total }),
+          h('button', { style: S.button, disabled: busy || !view.offset, onClick: () => refresh(undefined, view.offset - 50) }, t('auditBack')),
+          h('button', { style: S.button, disabled: busy || view.offset + 50 >= view.total, onClick: () => refresh(undefined, view.offset + 50) }, t('auditMore'))),
         view?.entries.length ? h('pre', { style: S.pre }, view.entries.slice().reverse().map((e) =>
           [e.at, e.tool, e.alias, e.action, e.owner, e.status, e.durationMs + 'ms'].filter(Boolean).join('  ')).join('\n')) : null,
         error || view?.warning ? h('div', { style: S.error }, error || t('auditWarning')) : null)
@@ -2221,9 +2569,54 @@ window.__ModuleLoader__.load({
       .svf .sf-footer { border-top:1px solid var(--line); min-height:35px; padding:5px 14px }
       .svf .sf-error { color:var(--red); font-size:12px; overflow-wrap:anywhere }
       .svf .sf-edit { flex-wrap:wrap; padding:7px 12px; background:var(--soft); overflow-wrap:anywhere }
+      .svf .sf-work { display:grid; grid-template-columns:clamp(235px,27%,335px) minmax(0,1fr); flex:1 0 345px }
+      .svf .sf-work-nav { display:flex; flex-direction:column; gap:8px; min-height:0; border-right:1px solid var(--line); padding:10px; min-width:0 }
+      .svf .sf-work-nav input { width:100% }
+      .svf .sf-work-nav .sf-scroll { min-height:60px }
+      .svf .sf-work-nav .sf-work-row { width:100%; border:none; padding-block:3px; text-align:left; justify-content:flex-start; gap:5px }
+      .svf .sf-work-row[aria-current=true] { color:var(--blue); background:var(--wash) }
+      .svf .sf-work-row .sf-folder { color:#d79731; display:flex }
+      .svf .sf-work-row .sf-folder svg { fill:#f9c45f }
+      .svf .sf-work-page { overflow:hidden; min-width:0; min-height:0 }
+      .svf .sf-work-page .sf-editor { padding:14px; gap:10px }
+      .svf .sf-work-page .sf-code { flex-basis:145px }
+      .svf .sf-work-nav .sf-work-actions { flex-wrap:wrap; gap:4px }
+      @container files (width < 720px) {
+        .svf .sf-work { grid-template-columns:minmax(0,1fr); grid-template-rows:235px minmax(390px,1fr); flex-basis:640px }
+        .svf .sf-work-nav { border-right:none; border-bottom:1px solid var(--line) }
+      }
+      .svf .sf-editor { gap:12px; padding:18px; overflow:auto }
+      .svf .sf-editor .sf-bar { flex-wrap:wrap }
+      .svf .sf-editor .sf-doc { background:var(--soft); border-radius:10px; padding:10px 12px; border:1px solid var(--line) }
+      .svf .sf-code { flex:1 0 180px; min-height:0; overflow:auto; width:100%; margin:0; resize:none; padding:12px;
+        border-radius:10px; background:var(--paper); color:var(--ink); border:1px solid var(--line);
+        font:13px/1.65 ui-monospace,Consolas,monospace; tab-size:4; white-space:pre; font-variant-ligatures:none }
+      .svf .sf-code.sf-diff { padding:8px 0 }
+      .svf .sf-diff>div { min-width:100%; width:max-content }
+      .svf .sf-diff-line { display:grid; grid-template-columns:5ch 5ch 3ch 1fr; gap:6px; padding:0 10px }
+      .svf .sf-diff-line span { text-align:right; user-select:none; color:var(--dim) }
+      .svf .sf-diff-line b { text-align:center; user-select:none }
+      .svf .sf-diff-line i { color:var(--dim); margin-inline:2ch; font-size:11px }
+      .svf .sf-add { background:color-mix(in srgb,#26b576 14%,transparent) }
+      .svf .sf-add b { color:var(--dsw-alias-state-success-primary,#29966a) }
+      .svf .sf-del { background:color-mix(in srgb,var(--red) 13%,transparent) }
+      .svf .sf-del b { color:var(--red) }
+      .svf .sf-gap { background:var(--soft); color:var(--dim); padding:3px 12ch; font-size:12px }
+      .svf .sf-warn { background:color-mix(in srgb,#df9b2d 12%,transparent); padding:9px 12px; border-radius:8px }
+      .svf .sf-bar button[aria-pressed=true] { background:var(--wash); color:var(--blue); border-color:transparent }
+      .svf .sf-editor .sf-error { font-size:13px }
+      dialog.svf-editor { max-width:1050px; max-height:820px }
       .svf .sf-queue { flex:0 0 clamp(148px,24%,240px) }
-      .svf .sf-job { display:grid; grid-template-columns:minmax(150px,1.7fr) minmax(85px,1fr) minmax(100px,1fr) 76px minmax(100px,2fr) 30px;
-        align-items:center; gap:14px; padding:6px 16px; min-height:32px; font-size:12px }
+      .svf:has(> .sf-expanded) > .sf-panes { display:none }
+      .svf .sf-expanded { flex:1 0 340px }
+      .svf .sf-task-head { padding:8px 14px; flex-wrap:wrap }
+      .svf .sf-task-head input { min-width:min(210px,100%) }
+      .svf .sf-task-name { border:none; justify-content:start; padding:0; min-height:27px; text-align:left }
+      .svf .sf-task-name svg { color:var(--blue) }
+      .svf .sf-task-info { padding:8px 16px; background:var(--soft); font-size:12px; overflow-wrap:anywhere; user-select:text }
+      .svf .sf-task+.sf-task { border-top:1px solid var(--line) }
+      .svf .sf-job { display:grid; grid-template-columns:minmax(112px,1.5fr) minmax(85px,1fr) minmax(100px,1fr) 76px minmax(84px,1fr) 92px 30px;
+        align-items:center; gap:12px; padding:3px 16px; min-height:32px; font-size:12px }
       .svf .sf-job progress { width:100%; height:7px; accent-color:var(--blue) }
       .svf .sf-job .sf-ok { color:var(--dsw-alias-state-success-primary,#29966a) }
       .svf .sf-idle { display:flex; justify-content:center; align-items:center; min-height:60px }
@@ -2238,7 +2631,7 @@ window.__ModuleLoader__.load({
       dialog.svf-small { width:min(630px,94vw); height:min(650px,90vh) }
       @container files (width < 830px) {
         .svf .sf-row { grid-template-columns:20px minmax(0,1fr) 68px }
-        .svf .sf-row>*:last-child,.svf .sf-job>*:nth-child(5) { display:none }
+        .svf .sf-row>*:last-child,.svf .sf-job>*:nth-child(5),.svf .sf-job>*:nth-child(6) { display:none }
         .svf .sf-job { grid-template-columns:minmax(96px,1fr) 90px minmax(64px,1fr) 70px 25px; gap:6px; padding-inline:10px }
         .svf .sf-panehead { padding:9px 8px }
         .svf .sf-path { padding-inline:6px; gap:0 }
@@ -2246,7 +2639,7 @@ window.__ModuleLoader__.load({
       @container files (width < 630px) {
         .svf .sf-panes { grid-template-columns:minmax(0,1fr); grid-template-rows:repeat(2,minmax(260px,1fr)); flex-basis:580px }
         .svf .sf-pane+.sf-pane { border-left:0; border-top:1px solid var(--line) }
-        .svf .sf-job { grid-template-columns:1fr 82px 70px 25px }
+        .svf .sf-job { grid-template-columns:minmax(0,1fr) 75px 60px 25px }
         .svf .sf-job>*:nth-child(4) { display:none }
         .svf .sf-title { font-size:17px; margin-right:0 }
       }
@@ -2268,12 +2661,336 @@ window.__ModuleLoader__.load({
     const fileMeta = row => ({ name: row.name, stamp: row.stamp })
     const fileFailure = (error, t) => {
       const message = String(error?.message ?? error)
+      if (/Checkpoint content mismatch/i.test(message)) return t('fmMismatch')
+      if (/Not enough disk space/i.test(message)) return t('fmNoSpace')
       if (/Invalid|unsupported file name|unsupported SFTP/i.test(message)) return t('fmUnsafe')
       if (/entry changed|Directory changed|Connection changed/.test(message)) return t('fmChanged')
       if (/exists|Source missing/.test(message)) return t('fmExists')
       if (/256 MiB/.test(message)) return t('fmTooBig')
       if (/Remote operation failed/.test(message)) return t('fmConnectFailed')
       return message
+    }
+
+    // Keep the final LF in comparisons. Trim common edges, then cap both
+    // memory and work for very different documents by replacing the middle.
+    function textDiff(before, after) {
+      const lines = text => text.match(/[^\n]*\n|[^\n]+$/g) ?? []
+      const a = lines(before), b = lines(after), rows = []
+      let i = 0, j = 0, n = a.length, m = b.length, added = 0, removed = 0
+      const same = count => {
+        for (let k = 0; k < count; k++) {
+          if (k === 3 && count > 8) {
+            const gap = count - 6
+            rows.push({ gap })
+            i += gap
+            j += gap
+            k += gap - 1
+          } else rows.push({ text: a[i], left: ++i, right: ++j })
+        }
+      }
+      let prefix = 0
+      while (prefix < n && prefix < m && a[prefix] === b[prefix]) prefix++
+      same(prefix)
+      while (n > i && m > j && a[n - 1] === b[m - 1]) { n--; m-- }
+      const width = m - j + 1, cells = width * (n - i + 1)
+      const grid = cells <= 2000000 ? new Uint16Array(cells) : null
+      const index = (x, y) => (x - prefix) * width + y - prefix
+      if (grid) for (let x = n - 1; x >= i; x--) {
+        for (let y = m - 1; y >= j; y--) {
+          const p = index(x, y)
+          grid[p] = a[x] === b[y] ? grid[p + width + 1] + 1 : Math.max(grid[p + 1], grid[p + width])
+        }
+      }
+      while (i < n || j < m) {
+        const p = index(i, j)
+        if (i < n && j < m && a[i] === b[j]) {
+          let count = 1
+          while (i + count < n && j + count < m && a[i + count] === b[j + count]) count++
+          same(count)
+        } else if (i < n && (j === m || !grid || grid[p + width] >= grid[p + 1])) {
+          rows.push({ text: a[i], left: ++i, sign: '-' })
+          removed++
+        } else {
+          rows.push({ text: b[j], right: ++j, sign: '+' })
+          added++
+        }
+      }
+      same(a.length - i)
+      return { rows, added, removed }
+    }
+
+    function DiffPreview({ before, after }) {
+      const t = useT()
+      const { rows, added, removed } = React.useMemo(() => textDiff(before, after), [before, after])
+      return h('div', { className: 'sf-code sf-diff', tabIndex: 0, 'aria-label': t('editPreview') },
+        !added && !removed ? h('div', { className: 'sf-empty' }, t('editUnchanged')) :
+          h('div', null, h('div', { className: 'sf-gap' }, '+ ' + added + '   − ' + removed),
+            rows.map(({ text, left, right, sign, gap }, key) => gap
+              ? h('div', { key, className: 'sf-gap' }, t('editGap', { count: gap }))
+              : h('div', { key, className: 'sf-diff-line' + (sign === '+' ? ' sf-add' : sign ? ' sf-del' : '') },
+                h('span', null, left), h('span', null, right), h('b', null, sign),
+                h('div', null, text.replace(/\n$/, ''), !text.endsWith('\n') && h('i', null, t('editNoNewline')))))))
+    }
+
+    function TerminalSurface({ alias, manual, report, api }) {
+      const t = useT(), mount = useRef(null)
+      useEffect(() => {
+        const controller = new AbortController()
+        const { signal } = controller
+        let terminal, token, observer, stopped = false, ended = false
+        const disconnect = () => {
+          controller.abort()
+          observer?.disconnect()
+          if (token) {
+            void call('pty', { action: 'close', token }, t)
+            token = null
+          }
+        }
+        const fail = () => {
+          if (stopped || ended) return
+          ended = true
+          terminal?.clear()
+          terminal?.reset()
+          disconnect()
+          report('ptyFailed')
+        }
+        const url = name => new URL('ssh-vault/' + name, document.baseURI).href
+        const start = async () => {
+          const root = mount.current.shadowRoot || mount.current.attachShadow({ mode: 'open' })
+          const style = document.createElement('link'), node = document.createElement('div')
+          style.rel = 'stylesheet'
+          style.href = url('xterm.css')
+          node.style.cssText = 'height:100%;width:100%;overflow:hidden'
+          const ready = new Promise((resolve, reject) => { style.onload = resolve; style.onerror = reject })
+          root.replaceChildren(style, node)
+          const [{ Terminal }, { FitAddon }] = await Promise.all([import(url('xterm.mjs')), import(url('addon-fit.mjs')), ready])
+          if (stopped) return
+          terminal = new Terminal({
+            cursorBlink: true, scrollback: 4000, fontFamily: 'Consolas, "Cascadia Mono", monospace', fontSize: 14,
+            lineHeight: 1.16, theme: { background: '#131722', foreground: '#e1e7f0', cursor: '#a2bdfb', selectionBackground: '#364977' },
+          })
+          const fit = new FitAddon()
+          terminal.loadAddon(fit)
+          terminal.open(node)
+          terminal.parser.registerOscHandler(52, () => true)
+          const measure = () => {
+            const size = fit.proposeDimensions()
+            if (size) terminal.resize(Math.min(500, Math.max(2, size.cols)), Math.min(250, Math.max(1, size.rows)))
+          }
+          measure()
+          const opened = await call('pty', { action: 'open', alias, interactiveAuth: manual, confirm: true,
+            cols: terminal.cols, rows: terminal.rows }, t, signal)
+          if (!opened.ok) return fail()
+          token = opened.value.token
+          if (stopped) return disconnect()
+          report('ptyConnected')
+          let sequence = 0, chain = Promise.resolve(), pending = 0
+          const send = data => {
+            if (stopped || ended || !token) return
+            if (++pending > 128) { fail(); return }
+            chain = chain.then(async () => {
+              if (signal.aborted || ended) return
+              const result = await call('pty', { ...data, token, sequence: ++sequence }, t, signal)
+              pending--
+              if (!result.ok || result.value.sequence !== sequence) fail()
+            }).catch(fail)
+          }
+          const write = data => {
+            if (data.length > 1024 * 1024) return
+            if (data.length > 1 && /[\r\n]/.test(data) && !window.confirm(t('ptyPaste'))) return
+            for (let index = 0; index < data.length;) {
+              let end = Math.min(index + 16384, data.length)
+              if (end < data.length && /[\ud800-\udbff]/.test(data[end - 1])) end--
+              send({ action: 'input', data: data.slice(index, end) })
+              index = end
+            }
+          }
+          api.current = { clear: () => { terminal.clear(); terminal.focus() }, write }
+          terminal.onData(write)
+          terminal.onResize(({ cols, rows }) => send({ action: 'resize', cols, rows }))
+          observer = new ResizeObserver(measure)
+          observer.observe(mount.current)
+          terminal.focus()
+          let cursor = 0
+          while (!signal.aborted) {
+            const response = await call('pty', { action: 'poll', token, cursor }, t, signal)
+            if (!response.ok || signal.aborted) { fail(); return }
+            const frame = response.value
+            if (frame.data) await new Promise(resolve => terminal.write(frame.data, resolve))
+            cursor = frame.cursor
+            if (frame.ended) {
+              ended = true
+              disconnect()
+              report('ptyClosed', frame.exitCode)
+              return
+            }
+          }
+        }
+        void start().catch(fail)
+        return () => {
+          stopped = true
+          api.current = null
+          disconnect()
+          terminal?.dispose()
+        }
+      }, [])
+      return h('div', { ref: mount, role: 'region', 'aria-label': t('ptyTitle'),
+        style: { flex: 1, minHeight: 0, minWidth: 0, padding: '12px', borderRadius: '10px', background: '#131722' } })
+    }
+
+    function TerminalDialog({ alias, close }) {
+      const t = useT(), ref = useRef(null), api = useRef(null)
+      const [manual, setManual] = useState(false), [attempt, restart] = useState(0)
+      const [state, setState] = useState({ key: 'ptyReady' })
+      const active = ['ptyConnected', 'ptyConnecting'].includes(state.key)
+      const exit = () => { if (!active || window.confirm(t('ptyCloseAsk'))) close() }
+      const report = (key, code) => setState({ key, code })
+      useEffect(() => {
+        const dialog = ref.current
+        dialog.showModal()
+        return () => dialog.close()
+      }, [])
+      return h('dialog', { ref, className: 'svf-dialog', 'aria-label': t('ptyTitle'),
+        onCancel: e => { e.stopPropagation(); e.preventDefault(); if (!active) close() },
+        onKeyDown: e => e.stopPropagation() },
+      h('style', null, fmStyles),
+      h('div', { className: 'svf' },
+        h('div', { className: 'sf-bar sf-header' }, icon('ssh', 22), h('strong', { className: 'sf-grow sf-clip' }, alias),
+          active && fmButton(t, 'ptyClear', null, () => api.current?.clear(), !api.current, 'plain'),
+          fmButton(t, active ? 'ptyDisconnected' : 'fmClose', 'close', exit, false, 'plain')),
+        h('div', { role: state.key === 'ptyFailed' ? 'alert' : 'status', className: state.key === 'ptyFailed' ? 'sf-error' : 'sf-hint' },
+          t(state.key), state.code !== undefined && ' · ' + t('tcExit', { code: state.code })),
+        attempt > 0 && h(TerminalSurface, { key: attempt, alias, manual, api, report }),
+        active ? h('div', { className: 'sf-bar sf-header' },
+          ...[['Ctrl+C', '\x03'], ['Tab', '\t'], ['Esc', '\x1b'], ['↑', '\x1b[A'], ['↓', '\x1b[B']].map(([label, data]) =>
+            h('button', { type: 'button', key: label, onMouseDown: e => e.preventDefault(), onClick: () => api.current?.write(data) }, label)),
+          h('small', { className: 'sf-grow' }, t('ptyKeyboard')))
+          : h('div', { className: 'sf-bar sf-header' },
+            h('label', { className: 'sf-bar' }, h('input', { type: 'checkbox', checked: manual,
+              onChange: e => setManual(e.target.checked) }), t('interactiveAuth')),
+            h('span', { className: 'sf-grow' }),
+            fmButton(t, attempt ? 'ptyReconnect' : 'ptyStart', 'ssh', () => {
+              report('ptyConnecting')
+              restart(n => n + 1)
+            }, false, 'em'))))
+    }
+
+    function RemoteEditor({ request, close, refresh, warning, guard }) {
+      const t = useT()
+      const dialog = useRef(null), controller = useRef(null)
+      const [base, setBase] = useState(null), [draft, setDraft] = useState('')
+      const [latest, setLatest] = useState(null), [view, setView] = useState('draft')
+      const [saving, setSaving] = useState(false), [error, setError] = useState(''), [note, setNote] = useState('')
+      const dirty = !!base && (base.creating || draft !== base.text)
+      const route = request.id ? 'workspaceFiles' : 'files'
+      const path = request.alias + ' · ' + joinRemote(request.path, request.name)
+      const encoded = () => (base.bom ? '\ufeff' : '') + (base.eol === 'CRLF' ? draft.replaceAll('\n', '\r\n') : draft)
+      const count = draft.split('\n').length
+      const size = base ? new TextEncoder().encode(encoded()).length : 0
+      const oversized = count > 8000 || size > 192 * 1024
+      const update = row => {
+        setBase(row)
+        setDraft(row.text)
+        setLatest(null)
+        setView('draft')
+        setNote('')
+        setError('')
+      }
+      const failure = result => {
+        if (result.code === 'editConflict' && result.details) {
+          setLatest(result.details)
+          setView('latest')
+        } else setError(/^edit[A-Z]/.test(result.code) ? t(result.code) : fileFailure(result.error, t))
+      }
+      const canLeave = () => !saving && (!dirty || window.confirm(t('editDiscard')))
+      if (guard) guard.current = canLeave
+      const exit = () => { if (canLeave()) close() }
+      useEffect(() => {
+        const ref = dialog.current
+        if (!guard) ref.showModal()
+        const abort = controller.current = new AbortController()
+        if (request.operation === 'createText') update({ creating: true, text: '', bom: false, eol: 'LF' })
+        else void call(route, request, t, abort.signal).then(result => {
+          if (!abort.signal.aborted) result.ok ? update(result.value) : failure(result)
+        })
+        return () => { abort.abort(); if (!guard) ref.close() }
+      }, [])
+      useEffect(() => {
+        if (!dirty) return
+        const warn = e => { e.preventDefault(); e.returnValue = '' }
+        window.addEventListener('beforeunload', warn)
+        return () => window.removeEventListener('beforeunload', warn)
+      }, [dirty])
+      const save = async () => {
+        if (saving || latest || !dirty || oversized || view !== 'diff') return
+        setSaving(true)
+        setError('')
+        setNote('')
+        const result = await call(route, { ...request, operation: base.creating ? 'createText' : 'saveText', stamp: base.stamp,
+          revision: base.revision, text: draft, confirm: true }, t, controller.current.signal)
+        if (controller.current.signal.aborted) return
+        setSaving(false)
+        if (!result.ok) { failure(result); return }
+        update(result.value)
+        setNote('editSaved')
+        refresh(result.value)
+      }
+      const download = () => {
+        const url = URL.createObjectURL(new Blob([encoded()], { type: 'application/octet-stream' }))
+        const link = document.createElement('a')
+        link.href = url
+        link.download = request.name
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 30000)
+      }
+      const tab = (key, label) => h('button', {
+        type: 'button', 'aria-pressed': view === key, onClick: () => setView(key), disabled: saving,
+      }, t(label))
+      return h(guard ? 'section' : 'dialog', { className: guard ? 'sf-work-page' : 'svf-dialog svf-editor', ref: dialog, 'aria-label': t('editOpen'),
+        onCancel: e => { e.preventDefault(); e.stopPropagation(); exit() },
+        onKeyDown: e => {
+          e.stopPropagation()
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+            e.preventDefault()
+            if (dirty && !saving && !latest) setView('diff')
+          }
+        } },
+      h('div', { className: 'svf sf-editor' },
+        h('div', { className: 'sf-bar' }, icon('edit', 19), h('strong', null, t('editOpen')),
+          h('span', { className: 'sf-grow sf-clip', title: path }, path),
+          dirty && h('span', { style: { color: 'var(--blue)' } }, '● ' + t('editDirty')),
+          fmButton(t, 'fmClose', 'close', exit, saving)),
+        warning && h('div', { className: 'sf-warn' }, t(warning)),
+        error && h('div', { role: 'alert', className: 'sf-error' }, error),
+        latest && h('div', { className: 'sf-warn', role: 'alert' }, t('editConflict')),
+        note && h('div', { className: note === 'editSaved' ? 'sf-mute' : 'sf-warn', role: 'status' }, t(note)),
+        !base && !error && h('div', { className: 'sf-empty' }, t('fmReading')),
+        base && h(React.Fragment, null,
+          h('div', { className: 'sf-bar' },
+            tab('draft', 'editDraft'),
+            latest ? tab('latest', 'editCompareLatest') : tab('diff', 'editCompare'),
+            latest && tab('original', 'editCompareOriginal'),
+            h('small', { className: 'sf-grow' }),
+            h('small', { title: t('editLimitHint') }, 'UTF-8' + (base.bom ? ' BOM' : '') + ' · ' + base.eol + ' · ' + t('editLines', { count }) + ' · ' + sizeText(size))),
+          view === 'draft' ? h('textarea', { className: 'sf-code', 'aria-label': t('editDraft'), wrap: 'off', spellCheck: false,
+            autoCapitalize: 'off', autoComplete: 'off', autoCorrect: 'off', value: draft, readOnly: saving,
+            onChange: e => { setDraft(e.target.value); if (note === 'editSaved') setNote('') } })
+            : h(DiffPreview, { key: view, before: view === 'latest' ? latest.text : base.text, after: view === 'original' ? latest.text : draft }),
+          oversized && h('div', { role: 'alert', className: 'sf-error' }, t('editTooLarge')),
+          h('div', { className: 'sf-bar' },
+            fmButton(t, 'editDownload', 'backup', download, false, 'plain'),
+            h('span', { className: 'sf-grow sf-hint' }, t(saving ? 'editSaving' : view === 'diff' ? 'editReviewHint' : 'editLimitHint')),
+            latest ? h(React.Fragment, null,
+              fmButton(t, 'editReload', 'refresh', () => {
+                if (!dirty || window.confirm(t('editDiscard'))) update(latest)
+              }, false, 'plain'),
+              fmButton(t, 'editRebase', 'edit', () => {
+                setBase(latest); setLatest(null); setView('draft'); setNote('editRebased')
+              }, false, 'em'))
+              : view === 'draft' ? fmButton(t, 'editPreview', 'right', () => setView('diff'), !dirty || oversized, 'em')
+                : h(React.Fragment, null,
+                  fmButton(t, 'editBack', 'edit', () => setView('draft'), saving, 'plain'),
+                  fmButton(t, 'editSave', 'tick', save, saving || !dirty || oversized, 'em'))))))
     }
 
     // XHR reports only the browser↔DSH leg. Display the SSH/FTP leg as a separate phase.
@@ -2333,6 +3050,118 @@ window.__ModuleLoader__.load({
       return 'fmSaved'
     }
 
+    const chunkBytes = 4 * 1024 * 1024
+    const taskUuid = () => {
+      if (window.crypto.randomUUID) return window.crypto.randomUUID()
+      const bytes = window.crypto.getRandomValues(new Uint8Array(16))
+      bytes[6] = (bytes[6] & 15) | 64
+      bytes[8] = (bytes[8] & 63) | 128
+      return Array.from(bytes, (value, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + value.toString(16).padStart(2, '0')).join('')
+    }
+    async function fileFingerprint(file, signal, change) {
+      const digests = new Uint8Array(Math.ceil(file.size / chunkBytes) * 32)
+      for (let i = 0; i < file.size; i += chunkBytes) {
+        signal.throwIfAborted()
+        const bytes = await file.slice(i, i + chunkBytes).arrayBuffer()
+        digests.set(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), i / chunkBytes * 32)
+        change('fmVerifying', (i + bytes.byteLength) / file.size)
+      }
+      return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', digests)), n => n.toString(16).padStart(2, '0')).join('')
+    }
+    const cacheName = id => 'dsh-vault-' + id + '.part'
+    async function dropLocalPart(id) {
+      try { await (await navigator.storage.getDirectory()).removeEntry(cacheName(id)) } catch { /* no cached download here */ }
+    }
+    async function transferChunk(meta, blob, signal, t) {
+      const data = JSON.stringify(meta)
+      const result = await fetch('ssh-vault/' + (blob ? 'transferChunk' : 'transfers'), {
+        method: 'POST', signal, body: blob || data,
+        headers: blob ? { 'content-type': 'application/octet-stream', 'x-ssh-vault-file': encodeURIComponent(data) }
+          : { 'content-type': 'application/json' },
+      })
+      if (!result.ok) throw new Error(t('transportError'))
+      if (!blob && result.headers.get('content-type') === 'application/octet-stream') return result.arrayBuffer()
+      const response = await result.json()
+      if (!blob || !response.ok) throw new Error(response.error?.message || t('transportError'))
+      return response.value
+    }
+
+    async function moveLarge(job, change, t) {
+      const controller = new AbortController()
+      const { signal } = controller
+      job.abort = () => controller.abort()
+      const { file, request, size } = job
+      const upload = job.direction === 'upload'
+      const id = request.taskId
+      if (!window.crypto?.subtle || (!upload && !navigator.storage?.getDirectory)) throw new Error(t('fmNeedStorage'))
+      if (file && (file.size !== size || job.name !== file.name)) throw new Error(t('fmMismatch'))
+      const fingerprint = file ? await fileFingerprint(file, signal, change) : undefined
+      const post = async (route, payload) => {
+        const result = await call(route, { ...payload, confirm: true }, t, signal)
+        if (!result.ok) throw new Error(result.error)
+        return result.value
+      }
+      if (!job.resume) {
+        await post('files', { ...request, operation: upload ? 'prepareUpload' : 'prepareDownload', fingerprint })
+      }
+      job.checkpoint = true
+      const lease = await post('transfers', { action: 'open', id, fingerprint })
+      const meta = { id, token: lease.token, confirm: true }
+      let finished = false
+      try {
+        if (lease.chunk !== chunkBytes || lease.size !== size) throw new Error(t('fmMismatch'))
+        if (upload) {
+          let offset = lease.offset
+          if (offset < size && !file) throw new Error(t('fmReselect'))
+          while (offset < size) {
+            change('fmSending', offset / size)
+            const blob = file.slice(offset, offset + chunkBytes)
+            const next = await transferChunk({ ...meta, action: 'append', offset }, blob, signal, t)
+            if (next.offset !== offset + blob.size) throw new Error(t('fmMismatch'))
+            offset = next.offset
+          }
+        }
+        change(upload ? 'fmWriting' : 'fmReading')
+        const result = await post('transfers', { ...meta, action: 'run' })
+        if (upload) { finished = true; return 'fmSaved' }
+
+        // Browser-private storage permits a second resume point, independent of
+        // the Host cache. Never write a partial download over a chosen local file.
+        const root = await navigator.storage.getDirectory()
+        const part = await root.getFileHandle(cacheName(id), { create: true })
+        let offset = (await part.getFile()).size
+        if (offset > size) offset = 0
+        const writer = await part.createWritable({ keepExistingData: !!offset })
+        try {
+          await writer.seek(offset)
+          while (offset < size) {
+            change('fmReceiving', offset / size)
+            const bytes = await transferChunk({ ...meta, action: 'read', offset }, null, signal, t)
+            if (bytes.byteLength !== Math.min(chunkBytes, size - offset)) throw new Error(t('fmMismatch'))
+            await writer.write(bytes)
+            offset += bytes.byteLength
+          }
+        } finally { await writer.close() }
+        const cached = await part.getFile()
+        const received = await fileFingerprint(cached, signal, change)
+        if (received !== result.fingerprint) {
+          await dropLocalPart(id)
+          throw new Error(t('fmMismatch'))
+        }
+        signal.throwIfAborted()
+        change('fmSaving')
+        const status = await saveLocal(job, cached, t)
+        if (status === 'fmSkip') return 'fmPaused'
+        await post('transfers', { ...meta, action: 'finish', fingerprint: received })
+        finished = true
+        if (status === 'fmHanded') setTimeout(() => dropLocalPart(id), 60000)
+        else await dropLocalPart(id)
+        return status
+      } finally {
+        if (!finished) await call('transfers', { ...meta, action: 'pause' }, t)
+      }
+    }
+
     // Keep transfers alive while switching panels. Drop File and directory handles as soon as each job ends.
     function transferQueue() {
       const listeners = new Set()
@@ -2347,16 +3176,21 @@ window.__ModuleLoader__.load({
           const upload = job.direction === 'upload'
           try {
             change(upload ? 'fmSending' : 'fmReading')
+            if (job.large) {
+              job.status = await moveLarge(job, change, t)
+              continue
+            }
             const blob = await moveFile(job, change, t)
             job.abort = null
             if (job.cancelled) throw new Error(t('fmCancelled'))
             if (blob) change('fmSaving')
             job.status = upload ? 'fmSaved' : await saveLocal(job, blob, t)
           } catch (error) {
-            job.status = job.cancelled ? 'fmCancelled' : 'fmFailed'
+            job.status = job.cancelled ? job.checkpoint ? 'fmPaused' : 'fmCancelled' : 'fmFailed'
             job.error = fileFailure(error, t)
           } finally {
             job.done = true
+            job.ended = Date.now()
             job.abort = job.handle = job.file = null
             if (jobs.length > 200) jobs = jobs.filter(j => !j.done || j.id > seq - 150)
             notify(job)
@@ -2369,6 +3203,7 @@ window.__ModuleLoader__.load({
         job.cancelled = true
         if (job.status === 'fmWaiting') {
           job.status = 'fmCancelled'
+          job.ended = Date.now()
           job.file = job.handle = null
           job.done = true
         }
@@ -2378,41 +3213,176 @@ window.__ModuleLoader__.load({
       return {
         subscribe(listener) { listeners.add(listener); listener([...jobs]); return () => listeners.delete(listener) },
         add(items, t) {
-          jobs = [...jobs.filter(j => !j.done), ...items.map(item => ({ ...item, id: ++seq, status: 'fmWaiting' })),
+          const ids = new Set(items.map(item => item.request.taskId))
+          jobs = jobs.filter(j => !(j.done && ids.has(j.request.taskId)))
+          jobs = [...jobs.filter(j => !j.done), ...items.map(item => ({ ...item, id: ++seq, started: Date.now(), status: 'fmWaiting' })),
             ...jobs.filter(j => j.done).slice(-100)]
           notify()
           void run(t)
         },
         cancel,
         clear() { jobs = jobs.filter(job => !job.done); notify() },
+        forget(id) { jobs = jobs.filter(job => !job.done || job.request.taskId !== id); notify() },
         dispose() { listeners.clear(); jobs.forEach(cancel); jobs = [] },
       }
     }
 
-    function TransferList({ items, queue }) {
+    const taskActive = row => ['queued', 'running', 'cancelling'].includes(row.status)
+    function mergeTasks(history, items) {
+      const rows = new Map(history.map(row => [row.id, row]))
+      for (const job of items) {
+        const { alias, taskId, path } = job.request
+        const host = rows.get(taskId)
+        if (job.done && host?.resumable) {
+          rows.set(taskId, { ...host, error: job.status === 'fmFailed' ? job.error : '' })
+          continue
+        }
+        const status = !job.done ? job.status === 'fmWaiting' ? 'queued' : 'running'
+          : job.status === 'fmFailed' ? 'failed' : job.status === 'fmPaused' ? 'paused' : job.cancelled ? 'cancelled' : 'completed'
+        rows.set(taskId, {
+          id: taskId, alias, name: job.name, size: job.size, path, status, started: job.started, updated: job.ended,
+          kind: job.direction === 'upload' ? 'webUpload' : 'webDownload', job,
+          phase: host?.phase, bytes: host?.bytes,
+          cancellable: !job.done && job.status !== 'fmSaving',
+        })
+      }
+      return [...rows.values()].sort((a, b) => Number(taskActive(b)) - Number(taskActive(a)) || b.started - a.started)
+    }
+
+    function TaskList({ items, queue, onLock, resume }) {
       const t = useT()
-      return h('section', { className: 'sf-card sf-queue', 'aria-label': t('fmQueue') },
-        h('div', { className: 'sf-bar', style: { padding: '8px 14px' } },
-          h('strong', null, t('fmQueue')), h('small', { className: 'sf-grow' }, String(items.length)),
-          fmButton(t, 'fmClear', null, queue.clear, !items.some(item => item.done), 'plain')),
-        h('div', { className: 'sf-job sf-head' }, ...['fmName', 'fmState', 'fmProgress', 'fmSize', 'fmTarget']
+      const [history, setHistory] = useState([]), [error, setError] = useState('')
+      const [expanded, expand] = useState(false), [filter, setFilter] = useState('tcAll'), [query, setQuery] = useState('')
+      const [detail, select] = useState(null), [pending, setPending] = useState(false)
+      const [reload, trigger] = useState(0)
+      const picker = useRef(null), selected = useRef(null)
+      const refresh = () => trigger(n => n + 1)
+      const latest = useRef(null)
+      latest.current = { t, onLock }
+      useEffect(() => {
+        const controller = new AbortController()
+        let timer
+        const poll = async () => {
+          const result = await call('tasks', { action: 'list' }, latest.current.t, controller.signal)
+          if (controller.signal.aborted) return
+          if (result.ok) {
+            setHistory(result.value.items)
+            setError('')
+          } else {
+            if (result.code === 'locked') {
+              setHistory([])
+              latest.current.onLock()
+            }
+            setError(result.code === 'locked' ? latest.current.t('fmLocked') : result.error)
+          }
+          timer = setTimeout(poll, result.ok && result.value.items.some(taskActive) ? 1200 : 3500)
+        }
+        void poll()
+        return () => { clearTimeout(timer); controller.abort() }
+      }, [reload])
+      const action = async (op, row) => {
+        if (op === 'cancel' && row?.job?.large && row.job.status !== 'fmWaiting') { queue.cancel(row.job); return }
+        if (pending || !window.confirm(t(op === 'clear' ? 'tcClear' : 'tcCancel'))) return
+        if (row?.job) { queue.cancel(row.job); return }
+        setPending(true)
+        const result = await call('tasks', { action: op, id: row?.id, confirm: true }, t)
+        if (result.ok) {
+          if (op === 'clear') { queue.clear(); select(null) }
+          refresh()
+        } else setError(result.error)
+        setPending(false)
+      }
+      const discard = async row => {
+        if (pending || !window.confirm(t('fmDiscardAsk'))) return
+        setPending(true)
+        const payload = { action: 'discard', id: row.id, confirm: true }
+        let result = await call('transfers', payload, t)
+        if (!result.ok && row.kind === 'webUpload' && window.confirm(t('fmDiscardLocal'))) {
+          result = await call('transfers', { ...payload, localOnly: true }, t)
+        }
+        if (result.ok) {
+          await dropLocalPart(row.id)
+          queue.forget(row.id)
+          refresh()
+        } else setError(fileFailure(result.error, t))
+        setPending(false)
+      }
+      const rows = mergeTasks(history, items)
+      const live = rows.filter(taskActive).length
+      const matches = row => {
+        if (filter === 'tcActive' && !taskActive(row)) return false
+        if (filter === 'tcIssues' && !['failed', 'interrupted', 'paused'].includes(row.status)) return false
+        if (filter === 'tcDone' && taskActive(row)) return false
+        return [row.alias, row.name, row.jobId, row.id, t('tc_' + row.kind)].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+      }
+      const visible = expanded ? rows.filter(matches) : rows
+      const render = row => {
+        const { job, id, status, name, kind, started, updated, alias, size, count } = row
+        const active = taskActive(row)
+        const title = name || t('tc_' + kind)
+        const target = count ? t('tcHosts', { count }) : alias
+        const elapsed = Math.max(0, Math.round(((active ? Date.now() : updated) - started) / 1000))
+        const time = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0')
+        const progress = job?.progress ?? (row.phase === 'fmReading' && size ? row.bytes / size : undefined)
+        const note = row.error || job?.error || (row.reason && t('tc_' + row.reason))
+          || (status === 'interrupted' ? t('tcInterrupt') : status === 'cancelled' ? t('tcCancelled')
+            : !job && kind === 'webDownload' && status === 'completed' ? t('tcSent') : '')
+        const info = [t('tc_' + kind), target, row.path, new Date(started).toLocaleString(),
+          t('tcTime', { time }), row.exitCode !== undefined ? t('tcExit', { code: row.exitCode }) : ''].filter(Boolean).join('  ·  ')
+        return h('div', { key: id, className: 'sf-task' },
+          h('div', { className: 'sf-job' },
+            h('button', { type: 'button', title: title + '\n' + info, className: 'sf-task-name',
+              'aria-expanded': detail === id, onClick: () => select(detail === id ? null : id) },
+              icon(kind === 'command' || kind === 'terminal' ? 'ssh' : kind.startsWith('sync') ? 'refresh' :
+                kind.toLowerCase().endsWith('upload') ? 'right' : 'left', 15), h('span', { className: 'sf-clip' }, title)),
+            h('span', { className: status === 'completed' ? 'sf-ok' : ['failed', 'interrupted'].includes(status) ? 'sf-error' : '',
+              title: note }, t(active && row.phase && (!job || ['fmReading', 'fmWriting'].includes(job.status)) ? row.phase : job?.status || 'tc_' + status)),
+            active ? h('progress', { value: progress, max: 1, 'aria-label': title })
+              : h('span', { className: 'sf-clip', title: note || info }, note || t('tcTime', { time })),
+            h('small', null, size === undefined ? '—' : sizeText(size)),
+            h('span', { className: 'sf-clip', title: info }, target),
+            h('small', { title: info }, new Date(started).toLocaleTimeString()),
+            row.cancellable && fmButton(t, job?.large && job.status !== 'fmWaiting' ? 'fmPause' : 'cancel',
+              job?.large && job.status !== 'fmWaiting' ? 'pause' : 'close', () => action('cancel', row), pending)),
+          row.resumable && h('div', { className: 'sf-bar sf-task-head' },
+            h('small', { className: 'sf-grow sf-clip', title: row.path }, t('fmCache', { size: sizeText(row.bytes || 0) }) + ' · ' + row.path),
+            fmButton(t, 'fmDiscard', 'remove', () => discard(row), pending, 'plain'),
+            row.kind === 'webUpload' && row.bytes < size ? fmButton(t, 'fmChooseSame', 'folder', () => {
+              selected.current = row
+              picker.current.click()
+            }, pending, 'em') : fmButton(t, 'fmResume', 'right', () => resume(row), pending, 'em')),
+          detail === id && h('div', { className: 'sf-task-info' },
+            h('div', null, info),
+            h('code', null, t('tcJobId') + '  ' + (row.jobId || id)),
+            note && h('div', null, note),
+            row.resumable && kind === 'webDownload' && h('div', null, t('fmLocalResume')),
+            row.jobId && h('div', null, t('tcJob')),
+            kind.startsWith('sync') && !active && h('div', null, t('tcSync'))))
+      }
+      return h('section', { className: 'sf-card sf-queue' + (expanded ? ' sf-expanded' : ''), 'aria-label': t('tc') },
+        h('input', { hidden: true, type: 'file', ref: picker, onChange: e => {
+          const file = e.target.files[0]
+          if (file && selected.current) resume(selected.current, file)
+          e.target.value = ''
+        } }),
+        h('div', { className: 'sf-bar sf-task-head' },
+          h('strong', null, t('tc')), h('small', { className: 'sf-grow' }, t('tcCount', { active: live, count: rows.length })),
+          fmButton(t, 'fmReload', 'refresh', refresh, pending),
+          fmButton(t, 'fmClear', null, () => action('clear'), pending || !rows.some(row => !taskActive(row) && !row.resumable), 'plain'),
+          fmButton(t, expanded ? 'tcFold' : 'tcOpen', expanded ? 'down' : 'up', () => expand(!expanded), false, 'plain')),
+        expanded && h('div', { className: 'sf-bar sf-task-head' },
+          ['tcAll', 'tcActive', 'tcIssues', 'tcDone'].map(key => h('button', {
+            type: 'button', key, 'aria-pressed': filter === key, onClick: () => setFilter(key),
+          }, t(key))),
+          h('input', { type: 'search', className: 'sf-grow', 'aria-label': t('tcSearch'), value: query,
+            placeholder: t('tcSearch'), onChange: e => setQuery(e.target.value) })),
+        error && h('div', { className: 'sf-error sf-task-head', role: 'alert' }, error),
+        h('div', { className: 'sf-job sf-head' }, ...['tcType', 'fmState', 'fmProgress', 'fmSize', 'tcTarget', 'tcWhen']
           .map(label => h('span', { key: label }, t(label)))),
         h('div', { className: 'sf-scroll', style: { minHeight: 0 } },
-          !items.length && h('div', { className: 'sf-idle sf-mute' }, t('fmIdle')),
-          items.map(job => {
-            const ok = ['fmSaved', 'fmHanded'].includes(job.status)
-            const target = job.request.alias + ' · ' + job.request.path
-            return h('div', { key: job.id, className: 'sf-job' },
-              h('span', { className: 'sf-bar', title: job.name },
-                h('span', { style: { display: 'flex', color: job.direction === 'upload' ? 'var(--blue)' : C.ok } },
-                  icon(job.direction === 'upload' ? 'right' : 'left')),
-                h('span', { className: 'sf-clip' }, job.name)),
-              h('span', { title: job.error, className: ok ? 'sf-ok' : job.status === 'fmFailed' ? 'sf-error' : '' }, t(job.status)),
-              job.done && !ok ? h('span', { className: 'sf-clip sf-error', title: job.error }, job.error)
-                : h('progress', { value: ok ? 1 : job.progress, max: 1, 'aria-label': job.name }),
-              h('small', null, sizeText(job.size)), h('span', { className: 'sf-clip', title: target }, target),
-              !job.done && job.status !== 'fmSaving' && fmButton(t, 'cancel', 'close', () => queue.cancel(job)))
-          })))
+          !visible.length && h('div', { className: 'sf-idle sf-mute' }, t(expanded ? 'tcEmpty' : 'fmIdle')),
+          visible.map(render)),
+        expanded && h('div', { className: 'sf-task-head sf-hint' }, t('tcHint')))
     }
 
     function FolderTable({ tree, trail, ...props }) {
@@ -2545,7 +3515,7 @@ window.__ModuleLoader__.load({
         if (id !== stamp.current) return
         setLoading(false)
         if (!result.ok || result.value.locked) { setError(result.error || t('fmLocked')); return }
-        const rows = [...result.value.hosts.map(item => ({ ...item, source: 'host' })),
+        const rows = [...result.value.hosts.map(item => ({ ...item, source: 'host', embeddedTerminal: result.value.embeddedTerminal })),
           ...result.value.sites.map(item => ({ ...item, source: 'site' }))]
         setCatalog(rows)
         if (!rows.length) setError(t('fmNoHosts'))
@@ -2575,6 +3545,10 @@ window.__ModuleLoader__.load({
       const [localTree, setLocalTree] = useState(() => window.innerWidth >= 1400)
       const [remoteTree, setRemoteTree] = useState(() => !picker && window.innerWidth >= 1400)
       const [message, setMessage] = useState('')
+      const [editor, setEditor] = useState(null)
+      const [resumable, setResumable] = useState(false)
+      const [terminal, setTerminal] = useState(null)
+      const [workspace, setWorkspace] = useState(false)
       const folder = useRef(null), files = useRef(null), current = useRef(null), generation = useRef(0)
       const dir = local.stack.at(-1)
       const disabled = busy || browser.loading
@@ -2617,21 +3591,33 @@ window.__ModuleLoader__.load({
         }
       }
       const request = (operation, extra) => ({ ...optionFor(target), operation, path: listing.path, endpoint: listing.endpoint, ...extra })
+      const resume = (row, file) => {
+        const upload = row.kind === 'webUpload'
+        if (file && (file.size !== row.size || file.name !== row.name)) { setError(t('fmMismatch')); return }
+        queue.add([{
+          resume: true, large: true, name: row.name, size: row.size, direction: upload ? 'upload' : 'download',
+          file, destination: localPath, handle: !upload && dir && !dir.children ? dir : undefined,
+          request: { taskId: row.id, source: row.source, alias: row.alias, path: row.path },
+        }], t)
+      }
       const enqueue = async (direction, entries) => {
         if (!connected || !entries.length) return
         const upload = direction === 'upload'
         const jobs = []
         setError('')
         try {
+          if (entries.some(row => row.size > 64 * 1024 ** 3)) throw new Error(t('fmLargeLimit'))
+          const large = row => row.size > 0 && (resumable || row.size > 32 * 1024 * 1024)
+          if (entries.some(large) && !window.confirm(t('fmResumeAsk'))) return
           for (const row of entries) {
             if (!row.supported || row.kind !== 'file') continue
-            if (row.size > 256 * 1024 * 1024) throw new Error(t('fmTooBig') + ' · ' + row.name)
             const existing = upload && listing.entries.find(entry => entry.name === row.name)
             if (existing && (!existing.supported || existing.kind !== 'file')) throw new Error(t('fmExists') + ' · ' + row.name)
             if (existing && !window.confirm(t('fmReplace') + '\n' + target.alias + ' · ' + joinRemote(listing.path, row.name))) continue
             jobs.push({
-              name: row.name, direction, size: row.size, destination: localPath,
-              request: request(direction, upload ? { name: row.name, confirm: true, replace: !!existing, stamp: existing?.stamp } : fileMeta(row)),
+              name: row.name, direction, size: row.size, destination: localPath, large: large(row),
+              request: request(direction, { taskId: taskUuid(), size: row.size,
+                ...(upload ? { name: row.name, confirm: true, replace: !!existing, stamp: existing?.stamp } : fileMeta(row)) }),
               file: upload ? await row.item.getFile() : undefined,
               handle: !upload && dir && !dir.children ? dir : undefined,
             })
@@ -2734,6 +3720,11 @@ window.__ModuleLoader__.load({
       const remotePane = h('section', { className: 'sf-pane', 'aria-label': t('fmRemote') },
         !picker && h('div', { className: 'sf-bar sf-panehead' },
           h('strong', null, icon('server', 18), t('fmRemote')),
+          fmButton(t, 'editOpen', 'edit', () => {
+            if (selected[0].size > 192 * 1024) { setError(t('editTooLarge')); return }
+            setError('')
+            setEditor(request('readText', fileMeta(selected[0])))
+          }, !canTransfer(selected) || selected.length !== 1, 'plain'),
           fmButton(t, 'fmDownload', 'left', () => enqueue('download', selected), !canTransfer(selected), 'em')),
         h('div', { className: 'sf-bar sf-path' },
           fmButton(t, 'fmLast', 'left', () => nav(history.index - 1), disabled || history.index < 1),
@@ -2781,6 +3772,10 @@ window.__ModuleLoader__.load({
             h('span', { className: 'sf-led', style: { background: browser.loading ? '#d79731' : listing ? C.ok : undefined } }),
             t(browser.loading ? 'loading' : listing ? 'fmOnline' : 'fmOffline')),
           h('span', { className: 'sf-grow' }),
+          !picker && target?.embeddedTerminal && fmButton(t, 'ptyTitle', 'ssh', () => setTerminal(target.alias), busy, 'plain'),
+          !picker && fmButton(t, 'wsOpen', 'cloudFolder', () => setWorkspace(true), busy, 'plain'),
+          !picker && h('button', { type: 'button', title: t('fmResumeAsk'), 'aria-pressed': resumable,
+            onClick: () => setResumable(!resumable) }, icon('refresh', 15), t('fmResumeMode')),
           !picker && create && fmButton(t, 'fmCreate', 'plus', () => add(create), !connected, 'plain'),
           close && fmButton(t, 'fmClose', 'close', close, busy)),
         error && h('div', { role: 'alert', className: 'sf-bar sf-error' }, h('span', { className: 'sf-grow' }, error),
@@ -2789,12 +3784,213 @@ window.__ModuleLoader__.load({
         message && h('div', { role: 'status', className: 'sf-bar', style: { color: C.ok } }, icon('tick'), message,
           fmButton(t, 'fmClose', 'close', () => setMessage(''))),
         h('div', { className: 'sf-card ' + (picker ? 'sf-pick' : 'sf-panes') }, localPane, remotePane),
-        !picker && h(TransferList, { items, queue }),
+        editor && h(RemoteEditor, { request: editor, refresh, close: () => setEditor(null),
+          warning: target?.protocol === 'ftp' ? 'fmPlain' : target?.insecure ? 'fmUnverified' : undefined }),
+        terminal && h(TerminalDialog, { alias: terminal, close: () => setTerminal(null) }),
+        workspace && h(WorkspaceDialog, { close: () => { setWorkspace(false); if (connected) refresh() },
+          linkCurrent: connected ? async signal => {
+            const result = await call('files', request('workspace', { confirm: true }), t, signal)
+            if (!result.ok) throw new Error(fileFailure(result.error, t))
+            return result.value
+          } : undefined }),
+        !picker && h(TaskList, { items, queue, resume, onLock: () => { setEditor(null); browser.stop(); choose([]) } }),
         (picker || create) && h('div', { className: 'sf-hint' }, t('fmStaging')),
         picker && h('div', { className: 'sf-bar sf-tail' },
           fmButton(t, 'cancel', null, close, busy, 'plain'),
           create && fmButton(t, 'fmCreate', 'plus', () => add(create), !connected, 'plain'),
           attach && fmButton(t, create ? 'fmAttach' : 'fmPick', 'tick', () => add(attach), !connected, 'em')))
+    }
+
+    // This view always operates on remote paths. The encrypted link id,
+    // not the local staging path, selects the workspace on the Host.
+    function WorkspaceDialog({ initial, linkCurrent, close }) {
+      const t = useT()
+      const dialog = useRef(null), guard = useRef(null), loading = useRef(null), serial = useRef(0)
+      const [roots, setRoots] = useState([]), [root, setRoot] = useState(null)
+      const [tree, setTree] = useState({}), [expanded, setExpanded] = useState([])
+      const [directory, setDirectory] = useState(''), [file, setFile] = useState(null)
+      const [query, setQuery] = useState(''), [hits, setHits] = useState(null)
+      const [operation, setOperation] = useState(''), [name, setName] = useState('')
+      const [busy, setBusy] = useState(false), [error, setError] = useState('')
+      const leave = () => !file || !guard.current || guard.current()
+      const exit = () => { if (leave()) close() }
+      const rel = (dir, child) => dir ? dir + '/' + child : child
+      const send = async (payload, signal) => {
+        const result = await call('workspaceFiles', { id: root?.id, ...payload }, t, signal)
+        if (!result.ok) throw new Error(fileFailure(result.error, t))
+        return result.value
+      }
+      const work = async action => {
+        loading.current?.abort()
+        const controller = loading.current = new AbortController()
+        setBusy(true)
+        setError('')
+        try { await action(controller.signal) }
+        catch (err) { if (!controller.signal.aborted) setError(err.message || t('wsReadError')) }
+        finally { if (!controller.signal.aborted) setBusy(false) }
+      }
+      const list = async (path, signal, id = root.id) => {
+        const row = await send({ operation: 'list', id, relative: path }, signal)
+        if (!signal.aborted) setTree(old => ({ ...old, [path]: row }))
+        return row
+      }
+      const reset = async (item, signal) => {
+        setRoot(item)
+        setTree({})
+        setExpanded([])
+        setDirectory('')
+        setHits(null)
+        setOperation('')
+        setFile(null)
+        setQuery('')
+        if (item) await list('', signal, item.id)
+      }
+      const init = async (id, signal) => {
+        const [links, catalog] = await Promise.all([send({ operation: 'folders' }, signal), call('list', {}, t, signal)])
+        if (signal.aborted) return
+        const available = links.map(link => {
+          const site = link.source === 'site' && catalog.value?.sites.find(item => item.alias === link.alias)
+          return { ...link, warning: site?.protocol === 'ftp' ? 'fmPlain' : site?.insecure ? 'fmUnverified' : undefined }
+        })
+        setRoots(available)
+        const selected = id ? available.find(row => row.id === id) : available[0]
+        if (id && !selected) throw new Error(t('fmStale'))
+        await reset(selected, signal)
+      }
+      useEffect(() => {
+        const ref = dialog.current
+        ref.showModal()
+        void work(signal => init(initial?.id, signal))
+        const poll = setInterval(async () => {
+          const result = await call('lockState', {}, t)
+          if (result.ok && result.value.locked) close()
+        }, 3000)
+        return () => { clearInterval(poll); loading.current?.abort(); ref.close() }
+      }, [])
+      const toggle = path => {
+        setOperation('')
+        setHits(null)
+        if (expanded.includes(path)) {
+          setExpanded(paths => paths.filter(item => item !== path && !item.startsWith(path + '/')))
+          setDirectory(path.split('/').slice(0, -1).join('/'))
+          return
+        }
+        void work(async signal => {
+          const paths = path.split('/').map((_, i, parts) => parts.slice(0, i + 1).join('/'))
+          for (const dir of paths) if (!tree[dir] || dir === path) await list(dir, signal)
+          if (signal.aborted) return
+          setExpanded(old => [...new Set([...old, ...paths])])
+          setDirectory(path)
+        })
+      }
+      const open = (entry, creating = false) => {
+        if (!leave()) return
+        setOperation('')
+        setError('')
+        setFile({ ...entry, key: ++serial.current, operation: creating ? 'createText' : 'readText' })
+      }
+      const reload = () => work(async signal => {
+        setHits(null)
+        const folders = ['', ...expanded]
+        for (const path of folders) await list(path, signal)
+      })
+      const search = () => {
+        if (!query.trim()) { setHits(null); return }
+        void work(async signal => {
+          const match = await send({ operation: 'search', query }, signal)
+          if (!signal.aborted) setHits(match)
+        })
+      }
+      const start = op => { setOperation(op); setName(op === 'rename' ? file.name : ''); setError('') }
+      const submit = op => {
+        const editing = op === 'rename' || op === 'delete'
+        const target = editing ? file : { relative: directory, endpoint: tree[directory].endpoint, name }
+        if (op === 'createText') { open(target, true); return }
+        if (editing && !leave()) return
+        if (op === 'delete' && !window.confirm(t('fmDelete') + '\n' + root.alias + ' · ' + rel(target.relative, target.name))) return
+        void work(async signal => {
+          await send({ ...target, operation: op, confirm: true, to: op === 'rename' ? name : undefined }, signal)
+          if (signal.aborted) return
+          if (editing) setFile(null)
+          setOperation('')
+          setHits(null)
+          await list(target.relative, signal)
+        })
+      }
+      const branch = (entry, depth, searchResult = false) => {
+        const path = rel(entry.relative, entry.name), folder = entry.kind === 'dir'
+        const shown = folder && !searchResult && expanded.includes(path)
+        return h(React.Fragment, { key: path },
+          h('button', { type: 'button', disabled: busy || !entry.supported,
+            className: 'sf-work-row', style: { paddingLeft: Math.min(7, depth) * 13 + 4 }, title: path,
+            'aria-current': folder ? directory === path : file && rel(file.relative, file.name) === path,
+            'aria-expanded': folder ? shown : undefined, onClick: () => folder ? toggle(path) : open(entry) },
+            folder ? icon(shown ? 'down' : 'right', 12) : h('span', { style: { width: 12 } }),
+            h('span', { className: folder ? 'sf-folder' : 'sf-bar sf-mute' }, icon(folder ? 'folder' : 'file')),
+            h('span', { className: 'sf-clip' }, searchResult ? path : entry.name)),
+          shown && children(path, depth + 1))
+      }
+      const children = (path, depth) => {
+        const listing = tree[path]
+        if (!listing) return
+        return [...listing.entries].sort((a, b) => Number(b.kind === 'dir') - Number(a.kind === 'dir')
+          || a.name.localeCompare(b.name, undefined, { numeric: true }))
+          .map(row => branch({ ...row, relative: path, endpoint: listing.endpoint }, depth))
+      }
+      const locked = busy || !tree[directory]
+      return h('dialog', { ref: dialog, className: 'svf-dialog', 'aria-label': t('fmWorkspace'),
+        onKeyDown: e => e.stopPropagation(), onCancel: e => { e.preventDefault(); e.stopPropagation(); exit() } },
+      h('style', null, fmStyles),
+      h('div', { className: 'svf' },
+        h('div', { className: 'sf-bar sf-header' },
+          h('div', { className: 'sf-title' }, icon('cloudFolder', 24), t('fmWorkspace')),
+          !!roots.length && h('select', { 'aria-label': t('wsSelect'), value: root?.id || '', disabled: busy, onChange: e => {
+            const item = roots.find(row => row.id === e.target.value)
+            if (item && leave()) void work(signal => reset(item, signal))
+          } }, roots.map(item => h('option', { key: item.id, value: item.id }, item.alias + ' · ' + item.remote))),
+          h('span', { className: 'sf-grow' }),
+          linkCurrent && fmButton(t, 'wsLink', 'plus', () => {
+            if (leave() && window.confirm(t('wsLinkHint'))) void work(async signal => init((await linkCurrent(signal)).id, signal))
+          }, busy, 'plain'),
+          fmButton(t, 'fmClose', 'close', exit)),
+        error && h('div', { role: 'alert', className: 'sf-error' }, error),
+        root?.warning && h('div', { className: 'sf-warn' }, t(root.warning)),
+        !root ? h('div', { className: 'sf-empty' }, icon('cloudFolder', 36), t(busy ? 'loading' : 'wsEmpty')) :
+          h('div', { className: 'sf-work sf-card' },
+            h('aside', { className: 'sf-work-nav' },
+              h('div', { className: 'sf-bar sf-work-actions' },
+                h('strong', { className: 'sf-grow sf-clip' }, t('fmTree')),
+                fmButton(t, 'wsCreate', 'plus', () => start('createText'), locked),
+                fmButton(t, 'fmNew', 'newFolder', () => start('mkdir'), locked),
+                fmButton(t, 'fmRename', 'edit', () => start('rename'), busy || !file?.stamp),
+                fmButton(t, 'remove', 'remove', () => submit('delete'), busy || !file?.stamp),
+                fmButton(t, 'fmReload', 'refresh', reload, busy)),
+              h('button', { type: 'button', className: 'sf-work-row', title: t('wsFolder'),
+                onClick: () => { setDirectory(''); setHits(null); setOperation('') } },
+                icon('folder'), h('span', { className: 'sf-clip' }, '/' + directory)),
+              operation ? h('form', { className: 'sf-bar', onSubmit: e => { e.preventDefault(); if (name.trim() && !busy) submit(operation) } },
+                h('input', { autoFocus: true, required: true, value: name, disabled: busy, 'aria-label': t('fmName'),
+                  placeholder: t(operation === 'mkdir' ? 'fmNewHint' : operation === 'rename' ? 'wsRename' : 'wsName'),
+                  onChange: e => setName(e.target.value) }),
+                h('button', { type: 'submit', className: 'sf-icon', disabled: busy || !name.trim(), 'aria-label': t('fmConfirm') }, icon('tick')),
+                fmButton(t, 'cancel', 'close', () => setOperation(''), busy))
+                : h('form', { className: 'sf-bar', onSubmit: e => { e.preventDefault(); if (!busy) search() } },
+                  h('input', { value: query, type: 'search', disabled: busy, 'aria-label': t('wsSearch'), placeholder: t('wsSearch'),
+                    onChange: e => { setQuery(e.target.value); if (!e.target.value) setHits(null) } }),
+                  fmButton(t, 'wsSearchGo', 'search', search, busy)),
+              busy && h('small', { role: 'status' }, t('loading')),
+              hits && h('small', null, t(hits.partial ? 'wsPartial' : 'wsResult', { count: hits.scanned })),
+              h('div', { className: 'sf-scroll' },
+                hits ? hits.results.length ? hits.results.map(row => branch(row, 0, true)) : t('fmNone') : children('', 0))),
+            file ? h(RemoteEditor, { key: file.key, guard, close: () => setFile(null),
+              request: { ...file, id: root.id, alias: root.alias, path: joinRemote(root.remote, file.relative) },
+              refresh: saved => {
+                setFile(old => old && old.key === file.key ? { ...old, stamp: saved.stamp } : old)
+                setHits(null)
+                void work(signal => list(file.relative, signal))
+              } })
+              : h('section', { className: 'sf-empty' }, icon('file', 34), h('strong', null, t('wsLive')), t('wsPreview'), h('small', null, t('wsUse')))),
+        h('div', { className: 'sf-hint' }, t('wsHint'))))
     }
 
     function FilesDialog(props) {
@@ -2845,7 +4041,8 @@ window.__ModuleLoader__.load({
       return h(React.Fragment, null,
         links.map(link => row(link.alias + ' · ' + link.remote, 'cloudFolder', () => setDialog({ initial: link }), link.id)),
         (edit && environment || create) && row(t('fmAdd'), 'plus', () => setDialog({ picker: true, environment }), 'attach'),
-        dialog && h(FilesDialog, { ...dialog, queue: transfers, close: () => setDialog(null),
+        dialog?.initial && h(WorkspaceDialog, { initial: dialog.initial, close: () => setDialog(null) }),
+        dialog?.picker && h(FilesDialog, { ...dialog, queue: transfers, close: () => setDialog(null),
           create: create ? createWorkspace : undefined,
           attach: edit && dialog.environment ? path => appendFolder(dialog.environment, path, t) : undefined }))
     }
@@ -2936,6 +4133,12 @@ window.__ModuleLoader__.load({
       const [state, setState] = useState({
         status: 'loading', hosts: [], sites: [], error: '', keyMode: '', vaultDir: '', version: '', vmControl: null,
       })
+      // 体检结果必须对应「当前配置 + 最新一次请求」：编辑保存后旧请求可能晚到。
+      const hostsRef = useRef(state.hosts)
+      hostsRef.current = state.hosts
+      const hostConfigKeyRef = useRef('')
+      const hostConfigEpoch = useRef(0)
+      const healthRequest = useRef(new Map())
       const [form, setForm] = useState(null)
       const origin = useRef(null)
       const addButton = useRef(null)
@@ -2969,6 +4172,7 @@ window.__ModuleLoader__.load({
       const [batchBusy, setBatchBusy] = useState(false)
       const [refreshing, setRefreshing] = useState(false)
       const [refreshId, setRefreshId] = useState(0)
+      const [terminalAlias, setTerminalAlias] = useState(null)
       const needle = query.trim().toLowerCase()
       const filtered = state.hosts.filter((host) =>
         (!filters.status || (health[host.alias]?.status ?? 'idle') === filters.status)
@@ -2999,11 +4203,17 @@ window.__ModuleLoader__.load({
               return next
             })
           }
+          const nextHosts = result.value.hosts
+          const nextKey = nextHosts.map((host) => `${host.alias}|${host.updatedAt}`).join(',')
+          if (nextKey !== hostConfigKeyRef.current || result.value.locked === true) hostConfigEpoch.current++
+          hostConfigKeyRef.current = nextKey
+          hostsRef.current = nextHosts
           setState({
             status: 'ready',
             loadedAt: new Date().toTimeString().slice(0, 8),
             locked: result.value.locked === true,
             terminal: result.value.terminal === true,
+            embeddedTerminal: result.value.embeddedTerminal === true,
             hosts: result.value.hosts,
             // `sites` 是后加的字段：老宿主进程不返回它时退回空数组，主机管理照旧。
             sites: Array.isArray(result.value.sites) ? result.value.sites : [],
@@ -3015,6 +4225,9 @@ window.__ModuleLoader__.load({
           })
           return result.value
         } else {
+          if (hostConfigKeyRef.current !== '') hostConfigEpoch.current++
+          hostConfigKeyRef.current = ''
+          hostsRef.current = []
           setState({
             status: 'ready', hosts: [], sites: [], error: result.error, keyMode: '', vaultDir: '', version: '', vmControl: null,
           })
@@ -3052,19 +4265,37 @@ window.__ModuleLoader__.load({
        */
       const measureHost = useCallback(async (host, automatic = false) => {
         const { alias, updatedAt } = host
+        const epoch = hostConfigEpoch.current
+        const token = (healthRequest.current.get(alias) ?? 0) + 1
+        healthRequest.current.set(alias, token)
+        const current = () => healthRequest.current.get(alias) === token && hostConfigEpoch.current === epoch
+        const snapshot = hostsRef.current.find((item) => item.alias === alias)
+        if (!snapshot || snapshot.updatedAt !== updatedAt || !current()) {
+          return { ok: false, status: 'stale', detail: '', notes: [], stale: true }
+        }
         setHealth((map) => ({ ...map, [alias]: { status: 'checking' } }))
         const result = await call('test', { alias, automatic }, tRef.current)
         const ok = result.ok === true && result.value.ok === true
         const detail = result.ok === true ? result.value.detail : result.error
         const notes = result.ok === true ? (result.value.notes ?? []) : []
         const detectedOs = ok && result.value.detectedOs
-        // 不变更 updatedAt，避免因更新图标而再次触发整批体检。失败时保留上次识别结果。
-        if (detectedOs && (detectedOs.icon !== host.detectedOs?.icon || detectedOs.prettyName !== host.detectedOs?.prettyName)) {
-          setState((current) => ({ ...current, hosts: current.hosts.map((item) =>
-            item.alias === alias && item.updatedAt === updatedAt ? { ...item, detectedOs } : item) }))
+        const sameConfig = hostsRef.current.some((item) => item.alias === alias && item.updatedAt === updatedAt)
+        const fresh = current() && sameConfig
+        // 不变更 updatedAt，避免因更新图标而再次触发整批体检。失败、旧配置或旧请求不写状态。
+        if (fresh && detectedOs && (detectedOs.icon !== host.detectedOs?.icon || detectedOs.prettyName !== host.detectedOs?.prettyName)) {
+          setState((currentState) => {
+            if (!current()) return currentState
+            return { ...currentState, hosts: currentState.hosts.map((item) =>
+              item.alias === alias && item.updatedAt === updatedAt ? { ...item, detectedOs } : item) }
+          })
         }
-        setHealth((map) => ({ ...map, [alias]: { status: ok ? 'ok' : 'fail', detail } }))
-        return { ok, status: ok ? 'ok' : 'fail', detail, notes }
+        if (fresh) {
+          setHealth((map) => {
+            if (!current()) return map
+            return { ...map, [alias]: { status: ok ? 'ok' : 'fail', detail } }
+          })
+        }
+        return { ok, status: ok ? 'ok' : 'fail', detail, notes, ...(fresh ? {} : { stale: true }) }
       }, [])
 
       // 卡片一出现就各自体检一次。串行执行：同时开一批 SSH 连接对远端不友好，而且
@@ -3120,6 +4351,7 @@ window.__ModuleLoader__.load({
         setTests((map) => ({ ...map, [alias]: { status: 'running' } }))
         // 手动测试也必须走 measureHost：否则测试成功了，卡片上的点还停在红色。
         const entry = await measureHost(host)
+        if (entry.stale) return
         setTests((map) => ({ ...map, [alias]: { status: entry.status, detail: entry.detail, notes: entry.notes } }))
       }
 
@@ -3280,6 +4512,7 @@ window.__ModuleLoader__.load({
         state.sites.length ? h('div', { className: 'sv-list' }, state.sites.map((site) =>
           h(ConnectionRow, {
             key: site.alias, site, test: siteTests[site.alias],
+            reload: load,
             onTest: () => runSiteTest(site.alias),
             onEdit: (button) => openEditor(site, button, true),
             onRemove: () => removeSite(site.alias),
@@ -3305,6 +4538,7 @@ window.__ModuleLoader__.load({
       const hostList = filtered.length ? h('div', { className: 'sv-list' }, filtered.map((host) =>
         h(ConnectionRow, {
           key: host.alias, host, health: health[host.alias], test: tests[host.alias],
+          reload: load,
           choice: selected ? {
             checked: targets.includes(host.alias), disabled: batchBusy || !!host.manualProbe,
             onChange: () => setSelected(targets.includes(host.alias)
@@ -3313,15 +4547,19 @@ window.__ModuleLoader__.load({
           onTest: () => runTest(host),
           onEdit: (button) => openEditor(host, button),
           onRemove: () => removeHost(host.alias),
-          actions: state.terminal && [false, true].map((interactiveAuth) =>
+          actions: h(React.Fragment, null,
+            state.embeddedTerminal && h('button', { type: 'button', className: 'sv-btn', onClick: () => setTerminalAlias(host.alias) },
+              icon('ssh'), t('ptyTitle')),
+            state.terminal && [false, true].map((interactiveAuth) =>
             h('button', { key: String(interactiveAuth), className: 'sv-btn', onClick: () => openTerminal(host.alias, interactiveAuth) },
-              icon('ssh'), t(interactiveAuth ? 'interactiveAuth' : 'openTerminal'))),
+              icon('ssh'), t(interactiveAuth ? 'interactiveAuth' : 'openTerminal')))),
         }))) : null
 
       // 编辑期间保留列表和筛选，但不显示它们，也不让 Tab 进入。
       const entries = form?.site ? state.sites : state.hosts
       return h('div', { className: SCOPE, style: S.page },
         h('style', { key: 'scope-style' }, CSS),
+        terminalAlias && h(TerminalDialog, { alias: terminalAlias, close: () => setTerminalAlias(null) }),
         form && h(ConnectionEditor, {
           record: form.record && (entries.find((entry) => entry.alias === form.record.alias) ?? form.record),
           site: form.site, entries,

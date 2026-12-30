@@ -1,6 +1,7 @@
 // Optional test: node test/files-loopback.mjs with ssh2 available for a disposable server.
 import assert from 'node:assert/strict'
 import { createRequire } from 'node:module'
+import { createHash } from 'node:crypto'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
@@ -96,6 +97,35 @@ try {
   assert.equal(listing.entries.length, 3)
   const file = listing.entries.find(entry => entry.name === '中文 文件.txt')
   assert.equal((await post('download', file)).toString(), '你好')
+  const original = await post('readText', file)
+  assert.equal(original.text, '你好')
+  const savedText = await post('saveText', { ...file, revision: original.revision, text: '中文测试\n' })
+  assert.equal(savedText.text, '中文测试\n')
+  assert.equal(files.get('/中文 文件.txt').toString(), savedText.text)
+  assert.ok(![...files.keys()].some(path => path.endsWith('.part')))
+  const chunk = async (action, fields, data) => {
+    const payload = JSON.stringify({ action, confirm: true, ...fields })
+    const res = await fetch(url + (data ? 'transferChunk' : 'transfers'), { method: 'POST',
+      headers: data ? { 'content-type': 'application/octet-stream', 'x-ssh-vault-file': encodeURIComponent(payload) }
+        : { 'content-type': 'application/json' }, body: data || payload })
+    if (res.headers.get('content-type').startsWith('application/octet-stream')) return Buffer.from(await res.arrayBuffer())
+    const result = await res.json()
+    assert.ok(result.ok, action + ': ' + result.error?.message)
+    return result.value
+  }
+  const bytes = Buffer.alloc(131073, 42)
+  const fingerprint = createHash('sha256').update(createHash('sha256').update(bytes).digest()).digest('hex')
+  const upload = await post('prepareUpload', { name: 'chunks.bin', size: bytes.length, fingerprint })
+  const session = { ...upload, ...await chunk('open', { ...upload, fingerprint }) }
+  await chunk('append', { ...session, offset: 0 }, bytes)
+  await chunk('pause', session)
+  await chunk('run', { ...upload, ...await chunk('open', upload) })
+  assert.deepEqual(files.get('/chunks.bin'), bytes)
+  const download = await post('prepareDownload', (await post('list')).entries.find(row => row.name === 'chunks.bin'))
+  const receiving = { ...download, ...await chunk('open', download) }
+  assert.equal((await chunk('run', receiving)).fingerprint, fingerprint)
+  assert.deepEqual(await chunk('read', { ...receiving, offset: 0 }), bytes)
+  await chunk('finish', { ...receiving, fingerprint })
   const data = Buffer.from([0, 20, 128, 255])
   await post('upload', { name: '二进制 文件.bin' }, data)
   assert.deepEqual(files.get('/二进制 文件.bin'), data)
@@ -106,7 +136,7 @@ try {
   assert.ok(!files.has('/renamed'))
   const saved = await post('workspace', { path: '/demo' })
   assert.equal((await post('remoteFolders'))[0].path, saved.path)
-  console.log('OpenSSH SFTP loopback passed: list, download, upload, mkdir, rename, rmdir, workspace.')
+  console.log('OpenSSH SFTP loopback passed: list, download, editor, upload, chunks, mkdir, rename, rmdir, workspace.')
 } finally {
   for (const socket of sockets) socket.destroy()
   for (const stop of cleanup.reverse()) await stop()

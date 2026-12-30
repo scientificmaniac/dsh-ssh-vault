@@ -358,6 +358,15 @@ try {
   await browse({ ...base, operation: 'upload', endpoint: first.endpoint, name }, { ...options, req })
   check('文件管理器经暂存文件上传', await readFile(path.join(root, name), 'utf8') === 'bytes')
   const again = await browse({ ...base, operation: 'list' }, options)
+  const readText = { ...base, operation: 'readText', endpoint: again.endpoint, name, stamp: again.entries.find(row => row.name === name).stamp }
+  const original = await browse(readText, options)
+  const save = { ...readText, operation: 'saveText', revision: original.revision, text: 'hello' }
+  const saved = await browse(save, options)
+  check('FTP 在线编辑回读校验', saved.text === 'hello' && saved.revision !== original.revision)
+  await writeFile(path.join(root, name), 'other')
+  const conflict = await browse({ ...save, revision: saved.revision }, options).catch(error => error)
+  check('FTP 同大小同时间修改触发冲突', conflict.code === 'editConflict' && conflict.details.text === 'other'
+    && await readFile(path.join(root, name), 'utf8') === 'other')
   await browse({ ...base, operation: 'delete', endpoint: again.endpoint, name,
     stamp: again.entries.find(row => row.name === name).stamp }, options)
   check('文件管理器删除 FTP 文件', !existsSync(path.join(root, name)))
