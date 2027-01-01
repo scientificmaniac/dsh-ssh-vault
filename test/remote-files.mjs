@@ -101,6 +101,24 @@ test('workspace associations are encrypted, deduplicated, scoped to sessions, an
     assert.equal(text({ agent: { session: {} } }), '')
     assert.equal(workspace.defaultPath(session, 'host', 'db'), '/private-name/project')
     assert.equal(workspace.defaultPath(session, 'site', 'db'), '/files')
+    const child = { id: 'child', header: { origin: 'subagent', parentSession: 'session', cwd: a.path } }
+    assert.deepEqual(await workspace.bound(child), [])
+    assert.equal(workspace.defaultPath(child, 'host', 'db'), undefined)
+    assert.equal(text({ agent: { session: child } }), '')
+    session.header.cwd = a.path
+    resources.splice(1, 1)
+    assert.equal(workspace.defaultPath(session, 'host', 'db'), undefined)
+    assert.doesNotMatch(text({ agent }), /private-name/)
+    resources.push({ kind: 'dir', ...a })
+    ctx.tools = { get: () => undefined, getRegistration: () => ({}) }
+    await refresh()
+    assert.equal(text({ agent }), '')
+    ctx.tools.get = name => name === 'run_code' ? {} : undefined
+    await refresh()
+    assert.match(text({ agent }), /private-name/)
+    ctx.tools.getRegistration = () => undefined
+    assert.equal(text({ agent }), '')
+    delete ctx.tools
     resources.push({ kind: 'dir', ...await workspace.prepare(host, 'host', '/another') })
     await refresh()
     assert.throws(() => workspace.defaultPath(session, 'host', 'db'), /Multiple/)

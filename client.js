@@ -3221,6 +3221,12 @@ window.__ModuleLoader__.load({
           void run(t)
         },
         cancel,
+        lock() {
+          const prior = jobs
+          jobs = []
+          prior.forEach(cancel)
+          notify()
+        },
         clear() { jobs = jobs.filter(job => !job.done); notify() },
         forget(id) { jobs = jobs.filter(job => !job.done || job.request.taskId !== id); notify() },
         dispose() { listeners.clear(); jobs.forEach(cancel); jobs = [] },
@@ -3249,7 +3255,7 @@ window.__ModuleLoader__.load({
       return [...rows.values()].sort((a, b) => Number(taskActive(b)) - Number(taskActive(a)) || b.started - a.started)
     }
 
-    function TaskList({ items, queue, onLock, resume }) {
+    function TaskList({ items, queue, onLock, onUnlock, resume }) {
       const t = useT()
       const [history, setHistory] = useState([]), [error, setError] = useState('')
       const [expanded, expand] = useState(false), [filter, setFilter] = useState('tcAll'), [query, setQuery] = useState('')
@@ -3257,8 +3263,8 @@ window.__ModuleLoader__.load({
       const [reload, trigger] = useState(0)
       const picker = useRef(null), selected = useRef(null)
       const refresh = () => trigger(n => n + 1)
-      const latest = useRef(null)
-      latest.current = { t, onLock }
+      const latest = useRef(null), locked = useRef(false)
+      latest.current = { t, onLock, onUnlock }
       useEffect(() => {
         const controller = new AbortController()
         let timer
@@ -3266,12 +3272,18 @@ window.__ModuleLoader__.load({
           const result = await call('tasks', { action: 'list' }, latest.current.t, controller.signal)
           if (controller.signal.aborted) return
           if (result.ok) {
+            if (locked.current) latest.current.onUnlock()
+            locked.current = false
             setHistory(result.value.items)
             setError('')
           } else {
             if (result.code === 'locked') {
               setHistory([])
-              latest.current.onLock()
+              select(null)
+              selected.current = null
+              setQuery('')
+              if (!locked.current) latest.current.onLock()
+              locked.current = true
             }
             setError(result.code === 'locked' ? latest.current.t('fmLocked') : result.error)
           }
@@ -3526,7 +3538,19 @@ window.__ModuleLoader__.load({
           else setError(t('fmDisconnected'))
         }
       }
-      return { catalog, init, load, target, listing, selected, choose, loading, error, setError, path, setPath,
+      const lock = () => {
+        stamp.current++
+        setLoading(false)
+        setCatalog([])
+        setTarget(null)
+        setListing(null)
+        choose([])
+        setPath('')
+        setFilter('')
+        setHistory({ paths: [], index: -1 })
+        setError(t('fmLocked'))
+      }
+      return { catalog, init, load, target, listing, selected, choose, loading, error, setError, path, setPath, lock,
         history, filter, setFilter, stop: () => { stamp.current++ } }
     }
 
@@ -3555,6 +3579,16 @@ window.__ModuleLoader__.load({
       const connected = !!listing && !disabled && !pending && (!picker || path === listing.path)
       const localPath = local.stack.map(entry => entry.name).join('/')
       const refresh = () => load(listing?.path || path || undefined)
+      const onLock = () => {
+        browser.lock()
+        setEditor(null)
+        setTerminal(null)
+        setWorkspace(false)
+        setPending(null)
+        setEdit('')
+        setMessage('')
+        queue.lock()
+      }
       const localLoad = async stack => {
         const id = ++generation.current
         setLocalBusy(true)
@@ -3576,11 +3610,16 @@ window.__ModuleLoader__.load({
       }
       useEffect(() => {
         void browser.init(initial)
+        // The folder picker has no task list to report a vault lock.
+        const timer = picker && setInterval(async () => {
+          const state = await call('lockState', {}, t)
+          if (state.ok && state.value.locked) close()
+        }, 3000)
         const off = picker ? null : queue.subscribe((jobs, job) => {
           setItems(jobs)
           if (job?.done && job.status !== 'fmCancelled') current.current(job)
         })
-        return () => { generation.current++; browser.stop(); off?.() }
+        return () => { if (timer) clearInterval(timer); generation.current++; browser.stop(); off?.() }
       }, [])
       const pickLocal = async () => {
         setError('')
@@ -3793,7 +3832,7 @@ window.__ModuleLoader__.load({
             if (!result.ok) throw new Error(fileFailure(result.error, t))
             return result.value
           } : undefined }),
-        !picker && h(TaskList, { items, queue, resume, onLock: () => { setEditor(null); browser.stop(); choose([]) } }),
+        !picker && h(TaskList, { items, queue, resume, onLock, onUnlock: () => browser.init() }),
         (picker || create) && h('div', { className: 'sf-hint' }, t('fmStaging')),
         picker && h('div', { className: 'sf-bar sf-tail' },
           fmButton(t, 'cancel', null, close, busy, 'plain'),
@@ -4013,26 +4052,46 @@ window.__ModuleLoader__.load({
     }
 
     function RemoteEnvironment({ sessionId, useWorkspaces, useVaultEnvironments, useRemoteAccess, createWorkspace, appendFolder }) {
-      const t = useT()
       const project = useWorkspaces(snapshot => snapshot.items.find(row => row.sessionIds.includes(sessionId)))
       const environment = useVaultEnvironments(rows => rows.find(row => row.environmentId === project?.defaultEnvironmentId))
       const edit = useRemoteAccess('workspace/updateEnvironment')
       const create = useRemoteAccess('workspace/create')
+      const paths = (environment?.resources ?? []).map(row => row.path)
+      // A slot may stay mounted across session switches, even for identical
+      // paths. Discard the previous dialog and cancel its pending requests.
+      return h(RemoteEnvironmentRows, { key: JSON.stringify([sessionId, environment?.environmentId, paths]),
+        environment, paths, edit, create, createWorkspace, appendFolder })
+    }
+
+    function RemoteEnvironmentRows({ environment, paths, edit, create, createWorkspace, appendFolder }) {
+      const t = useT()
       const [dialog, setDialog] = useState(null)
       const [links, setLinks] = useState([])
-      const paths = (environment?.resources ?? []).map(row => row.path)
-      const locations = paths.join('\0')
       useEffect(() => {
-        let alive = true
+        if (!paths.some(path => /[/\\]workspaces[/\\][a-f0-9-]{36}[/\\]/i.test(path))) return
+        const controller = new AbortController()
+        const normalize = path => path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
+        const folders = new Set(paths.map(normalize))
+        let version = 0, locked = false
         const refresh = async () => {
-          if (!/[/\\]workspaces[/\\][a-f0-9-]{36}[/\\]/i.test(locations)) { setLinks([]); return }
-          const result = await call('remoteFolders', {}, t)
-          if (alive) setLinks(result.ok ? result.value.filter(row => paths.includes(row.path)) : [])
+          const id = ++version
+          const result = await call('remoteFolders', {}, t, controller.signal)
+          if (controller.signal.aborted || id !== version) return
+          setLinks(result.ok ? result.value.filter(row => folders.has(normalize(row.path))) : [])
         }
         void refresh()
+        const timer = setInterval(async () => {
+          const state = await call('lockState', {}, t, controller.signal)
+          if (controller.signal.aborted || !state.ok || state.value.locked === locked) return
+          locked = state.value.locked
+          if (!locked) return refresh()
+          version++
+          setLinks([])
+          setDialog(null)
+        }, 3000)
         window.addEventListener('focus', refresh)
-        return () => { alive = false; window.removeEventListener('focus', refresh) }
-      }, [locations])
+        return () => { controller.abort(); clearInterval(timer); window.removeEventListener('focus', refresh) }
+      }, [])
       const row = (label, symbol, open, key) => h('div', { key, 'data-session-panel-row': '' },
         h('button', { type: 'button', 'data-row-part': 'body', title: label, onClick: open,
           style: { background: 'transparent', border: 0, padding: 0, font: 'inherit', color: 'inherit', cursor: 'pointer', textAlign: 'left' } },

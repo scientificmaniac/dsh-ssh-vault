@@ -40,6 +40,15 @@ Version 2.12.0 adds optional VM linking with [dsh-vm-control 1.7.0](https://gith
 
 Under the hood it drives the local OpenSSH client (`ssh` / `scp` / `sftp`) and the system `curl`. It does not implement the SSH or FTP protocols itself.
 
+## DSH session modes and approvals
+
+On Desktop 0.4.1-alpha.1, Agent Mode calls the plugin through the SDK inside `run_code`, for example `tools.ssh_run(...)`. The legacy native mode exposes eight tools directly. The default Chat tool list excludes SSH Vault.
+
+- **Read Only** permits connection listings, fixed probes and workspace reads. Commands, uploads, downloads, configuration changes and tunnel changes are blocked. Downloads write local files.
+- **Workspace Write** and custom presets request DSH approval for each such operation. **Full access** and **Auto review** use the host decision. Connection restrictions, vault locking and tool-specific confirmations still apply.
+- An inherited local working directory alone grants a child no remote folder link. DSH job output and cancellation are scoped to the originating session. User actions in Settings, Task Center and `/hosts` retain their own controls.
+- Locking a passphrase vault closes embedded terminals and remote editors. Save drafts first. Resume checkpointed transfers after unlocking and restart ordinary downloads. Stopping the local SSH client cannot guarantee that a remote process has exited.
+
 ## Remote files and workspaces
 
 - Edit UTF-8 text up to 192 KiB and 8,000 lines. Preview changes before saving. A changed remote revision blocks the save and preserves the draft. A concurrent write can still race the final check and rename.

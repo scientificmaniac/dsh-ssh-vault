@@ -22,6 +22,7 @@ import { createSync, syncFields, validateSync } from './lib/rsync.js'
 import { createSyncDispatcher } from './lib/sync-group.js'
 import { openTerminal } from './lib/terminal.js'
 import { allow, allowFiles } from './lib/access.js'
+import { sessionPolicy } from './lib/session-policy.js'
 import { interactiveTerminals } from './lib/interactive.js'
 import { createRemoteFiles, sftpRunner } from './lib/remote-files.js'
 import { createTransfers } from './lib/resumable.js'
@@ -96,6 +97,7 @@ const DEFAULT_MAX_OUTPUT = 200000
 function textTool({ name: toolName, description, parameters, execute, terminal, presentCall, presentResult }) {
   return {
     name: toolName,
+    host: 'explicit',
     description,
     parameters,
     output: {
@@ -377,7 +379,8 @@ export function apply(ctx, config = {}) {
    * @param spec - 工具定义。
    * @returns 可直接交给 `ctx.tools.register` 的定义。
    */
-  const registerTool = (spec) => textTool({ ...spec, execute: traceTool(spec.name, spec.execute) })
+  const scopedTool = sessionPolicy(ctx)
+  const registerTool = (spec) => scopedTool(textTool({ ...spec, execute: traceTool(spec.name, spec.execute) }))
 
   // —— 本地转发隧道 ——
   //

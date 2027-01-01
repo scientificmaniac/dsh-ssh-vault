@@ -397,6 +397,14 @@ const sidebar = entryFor('sidebar.panellist')
 check('远端文件入口与主面板配对', main?.options.key === 'ssh-vault.files' && sidebar?.options.id === main.options.key)
 const face = entryFor('conversation.session.panel.environment.row')?.options.inject()
 check('环境行订阅工作区目录', face?.hooks?.vaultEnvironments === environments)
+const Environment = entryFor('conversation.session.panel.environment.row').component({}).props.children.type
+const renderKey = (sessionId, path) => Environment({
+  sessionId, useRemoteAccess: () => true,
+  useWorkspaces: select => select({ items: [{ sessionIds: ['a', 'b'], defaultEnvironmentId: 'env' }] }),
+  useVaultEnvironments: select => select([{ environmentId: 'env', resources: [{ path }] }]),
+}).props.key
+check('相同工作区内切换会话会重置远端编辑器', renderKey('a', 'p') !== renderKey('b', 'p'))
+check('当前会话更换远端目录会重置旧的工作区状态', renderKey('a', 'p') !== renderKey('a', 'q'))
 await face.appendFolder(environments.getSnapshot()[0], 'C:/remote', key => key)
 check('追加远程目录保留主目录', appended?.id === 'e' && appended.resources.map(r => r.path).join(',') === 'C:/project,C:/remote')
 for (const [resources, path, expected] of [[[], 'C:/remote', 'fmStale'], [environments.getSnapshot()[0].resources, 'C:/project', 'fmExisting']]) {

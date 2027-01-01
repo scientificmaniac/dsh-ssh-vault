@@ -20,9 +20,11 @@ const hash = createHash('sha256')
 for (let offset = 0; offset < size; offset += CHUNK) hash.update(createHash('sha256').update(data(offset)).digest())
 const digest = hash.digest('hex')
 
-async function fixture(t) {
+async function fixture(t, masterPassword) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-chunks-'))
-  const vault = new Vault({ dir: join(root, 'vault'), keyProtection: 'file' })
+  let tasks, api, transfers
+  const vault = new Vault({ dir: join(root, 'vault'), keyProtection: masterPassword ? 'passphrase' : 'file',
+    masterPassword, onLock: () => transfers.pauseAll() })
   const path = join(root, fileName)
   const record = { alias: 'test', host: 'example.test', port: 21, username: 'demo' }
   const options = { cut: false, resumed: [] }
@@ -52,7 +54,6 @@ async function fixture(t) {
   }
   const context = { vault, lock: (_, task) => task(), audit: { track: (...args) => args.pop()() },
     connect: async () => ({ record, run, sftp: false }) }
-  let tasks, api, transfers
   const restart = async () => {
     await tasks?.dispose()
     tasks = new TaskCenter(vault)
@@ -92,6 +93,28 @@ async function fixture(t) {
   })
   return { options, record, call, prepare, lease, restart, path, vault }
 }
+
+test('locking a transfer retains its paused status and byte count until unlock', async t => {
+  const password = 'temporary vault password'
+  const { call, prepare, lease, vault } = await fixture(t, password)
+  const id = await prepare()
+  const session = await lease(id)
+  await call('append', { ...session, offset: 0 }, data(0))
+  await vault.lock()
+  await vault.unlock(password)
+  let row
+  for (let n = 0; n < 50; n++) {
+    row = (await call('list')).items[0]
+    if (row.status !== 'running') break
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  assert.equal(row.status, 'paused')
+  assert.equal(row.bytes, CHUNK)
+  assert.ok(row.resumable)
+  const reopened = await lease(id)
+  assert.equal(reopened.offset, CHUNK)
+  await call('pause', reopened)
+})
 
 test(size + ' bytes: browser chunks, Host restart, remote upload interruption, resume, verify and rename', async t => {
   const { call, prepare, lease, restart, path, options, vault } = await fixture(t)
