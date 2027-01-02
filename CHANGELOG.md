@@ -34,6 +34,7 @@ All notable changes to this project are documented here. The format follows
 
 - **Host-free regression**: on 2027-01-02, `npm test` exited 0 on the local Windows host as `dsh-ssh-vault@2.13.0`, with **29 test scripts, 1,114 checks passed and 0 failures**; the two Linux-only `remote-job` cases skipped there also passed in WSL Ubuntu 22.04 with `DSH_TEST_WSL=1` (3 passed, 1,116 unique checks in total). The tracked-file secret hygiene scan (same regex as CI) passed.
 - **Scope**: no real remote hosts or desktop GUI click-through were used for this release; verification relied on the local regression suites, including loopback SSH and WSL detached-job tests. The separate `dsh-vm-control` checkout is not part of this repository release.
+- **Distribution:** `dsh-ssh-vault@2.13.0` was published to the official npm registry as `latest` on 2027-01-02. The official tarball contains 75 files and has SHA-256 `1386ccccc8e997fde278b63ea3a292b93bbdce05794a44df556b2953904c2d45`; npm reports `sha1 2412dd557020d2824d6d83962170c502c8e59dd7` and `sha512-9q9CQIuimotbqR4GFICybA3JhEguseuLMQwa3y6gj4h9G2+vi88kFfKJyv6XGgUXT4BPEWWvl1Q9mBPC1egA+A==` for that tarball, which was downloaded from `registry.npmjs.org` and matched the local build. The GitHub release `v2.13.0` distributes the same verified tarball and checksum, and CI passed on the release commit.
 
 ## [2.12.0] - 2026-12-29
 

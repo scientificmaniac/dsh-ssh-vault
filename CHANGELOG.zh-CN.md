@@ -33,6 +33,7 @@
 
 - **免主机回归**：2027-01-02 在本机 Windows 以 `dsh-ssh-vault@2.13.0` 运行 `npm test`，退出码 0：**29 个测试脚本、1,114 项通过、0 失败**；`remote-job` 两个依赖 Linux shell 的用例在 Windows 跳过，另在 WSL Ubuntu 22.04 用 `DSH_TEST_WSL=1` 运行通过（3 项全部通过，去重后共覆盖 1,116 项）。与 CI 同款的已跟踪文件密钥扫描通过。
 - **范围**：本次发版未使用真实远端主机或桌面 GUI 点击验证，依赖本地回归套件（含回环 SSH 与 WSL 脱离任务测试）。独立仓库 `dsh-vm-control` 不属于本次发行。
+- **发行状态**：`dsh-ssh-vault@2.13.0` 已于 2027-01-02 发布到 npm 官方源并设为 `latest`。正式 tarball 含 75 个文件，SHA-256 为 `1386ccccc8e997fde278b63ea3a292b93bbdce05794a44df556b2953904c2d45`；npm 报告的 `sha1 2412dd557020d2824d6d83962170c502c8e59dd7` 与 `sha512-9q9CQIuimotbqR4GFICybA3JhEguseuLMQwa3y6gj4h9G2+vi88kFfKJyv6XGgUXT4BPEWWvl1Q9mBPC1egA+A==` 对应的 tarball 已从 `registry.npmjs.org` 下载并与本地构建比对一致。GitHub 发行版提供同一份经核验的 tarball 与校验和，且 CI 在发布提交上通过。
 
 ## [2.12.0] - 2026-12-29
 
