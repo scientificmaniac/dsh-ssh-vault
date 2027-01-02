@@ -29,6 +29,7 @@ const tempKeys = []
 let allowKey = true
 let osReply = '##release##ID=kali\n##release##ID_LIKE=debian\n##release##PRETTY_NAME="Kali GNU/Linux Rolling"\n'
 let osReads = 0
+let suppressIdentity = false
 async function listen(server) {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -77,7 +78,7 @@ function server(user) {
         stream.on('end', async () => {
           debug('end')
           if (script.includes('##identity##')) {
-            stream.write('##identity## test@loopback\n##kernel## Linux 6.8 x86_64\n')
+            if (!suppressIdentity) stream.write('##identity## test@loopback\n##kernel## Linux 6.8 x86_64\n')
             if (script.includes('/etc/os-release')) {
               osReads++
               stream.write(osReply)
@@ -144,6 +145,21 @@ try {
   activate()
   const call = (name, args) => tools.get(name).execute(args, { callId: name })
   const hosts = (args) => call('ssh_hosts', args)
+  const silent = await listen(createServer(socket => {
+    socket.on('error', () => {})
+    socket.resume()
+    socket.setTimeout(10000, () => socket.destroy())
+  }))
+  await hosts({ action: 'add', alias: 'stale', host: '127.0.0.1', port: silent, username: 'test', connectTimeoutSec: 2 })
+  assert.match(await call('ssh_probe', { host: 'stale' }), /SSH banner/)
+  const interrupted = await call('ssh_run', { host: 'stale', script: 'true', detach: true, detach_id: 'recover-1', timeoutMs: 100 })
+  assert.match(interrupted, /detach_status="recover-1"/)
+  assert.doesNotMatch(interrupted, /state=started/)
+  assert.match(await hosts({ action: 'list' }), /SSH banner timeout/)
+  await hosts({ action: 'update', alias: 'stale', port: destination })
+  assert.doesNotMatch(await hosts({ action: 'show', alias: 'stale' }), /SSH banner timeout/)
+  await hosts({ action: 'remove', alias: 'stale' })
+  console.log('ok: TCP accept without SSH banner, stale result cleared on edit')
   for (const [alias, port] of [['jump', jumpPort], ['target', destination]]) {
     await hosts({ action: 'add', alias, host: '127.0.0.1', username: alias, password: alias + '-secret', port,
       hostKeyPolicy: 'strict', tags: ['demo'] })
@@ -196,6 +212,15 @@ try {
   assert.match(batch, /2\/2 succeeded/)
   assert.match(await call('ssh_probe', { tag: 'demo', concurrency: 2 }), /2\/2 succeeded/)
   assert.equal((await cachedOs()).icon, 'arch')
+  assert.match(await hosts({ action: 'show', alias: 'target' }), /SSH verified/)
+  suppressIdentity = true
+  osReply = '##release##ID=debian\n'
+  assert.match(await call('ssh_probe', { host: 'target' }), /Could not verify/)
+  assert.equal((await health(false)).ok, false)
+  assert.equal((await cachedOs()).icon, 'arch')
+  assert.match(await hosts({ action: 'show', alias: 'target' }), /missing identity\/kernel/)
+  suppressIdentity = false
+  osReply = '##release##ID=arch\n##release##PRETTY_NAME="Arch Linux"\n'
   assert.match(await call('ssh_probe', { hosts: ['target', 'missing', 'target'] }), /1\/2 succeeded/)
   const audit = await hosts({ action: 'audit' })
   assert.match(audit, /"exitCode":0/)

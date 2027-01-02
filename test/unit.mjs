@@ -347,11 +347,11 @@ check('wait 脚本带默认超时 600s', waitNoRegex.includes('+ 600'), waitNoRe
 const detachScript = buildDetachScript({ command: 'apt -y full-upgrade', token: 'tok123' })
 check('detach 用 setsid 脱离会话', detachScript.includes('setsid sh -c'), detachScript)
 check('detach 重定向输出到日志', detachScript.includes('> "$DSH_LOG" 2>&1'), detachScript)
-check('detach 写 pid 文件', detachScript.includes('echo $! > "$DSH_PID"'), detachScript)
+check('detach 记录独立会话的真实 pid', detachScript.includes('echo "$$" > "$dir/pid.tmp"'), detachScript)
 check('detach 命令经 base64 落到临时文件', detachScript.includes('base64 -d > "$DSH_CMD"'), detachScript)
 check('detach 命令文本不进 argv', !detachScript.includes('apt -y full-upgrade'), detachScript)
-check('detach 用文件路径执行并清理', detachScript.includes('sh "$1"') && detachScript.includes('rm -f "$1"'), detachScript)
-check('detach 告知存活查询方式', detachScript.includes('ALIVE'), detachScript)
+check('detach 用文件路径执行并清理', detachScript.includes('"$2" "$dir/command.sh"') && detachScript.includes('rm -f "$dir/command.sh"'), detachScript)
+check('detach 提供查询标识与退出码路径', detachScript.includes('detach_id=tok123') && detachScript.includes('exit_file='), detachScript)
 
 // —— 对话里的终端卡片：从展示文本中取出退出状态 ——
 {

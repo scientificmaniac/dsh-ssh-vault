@@ -5,6 +5,23 @@
 本文件记录所有值得注意的变更，格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循[语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [2.13.0] - 2027-01-02
+
+### 新增
+
+- **脚本与脱离任务**：`ssh_run` 新增 `script`，把多行 POSIX 脚本写入临时文件，由所选 shell 执行后清理；新增 `detach: true`，让命令或脚本在独立会话中后台运行并返回 `detach_id`；新增 `detach_status`，可在其它 SSH 连接中查询该任务的状态、退出码和日志末尾。脱离任务仅支持 POSIX，查询不会重复执行命令，非法或重复的任务 ID 会被拒绝。详见[核对主机与跟踪长任务](README.zh-CN.md#核对主机与跟踪长任务)。
+- **主机核对与恢复提示**：`ssh_hosts` 的 `list` 与 `show` 显示上次核对结果、核对时间与识别到的系统。`ssh_run` 失败、超时或中止时附带恢复提示：已有 `detach_id` 时用 `detach_status` 查询任务，否则提示先核对主机再重试。
+- **大文件传输保护**：单文件上传达到 256 MiB，或下载时 `expected_bytes` 达到 256 MiB，调用 `ssh_transfer` 必须显式指定 `run_in_background` 或 `timeoutMs`；此类文件用 `upload` 且带 `normalize_eol` 会直接拒绝。递归传输与 rsync 不受此限制。
+
+### 变更
+
+- **POSIX 探测**：采集命令改用 `dsh_` 前缀变量，并对 `hostname`、`uname`、`uptime`、`sw_vers`、`awk` 等可选命令做存在性保护；缺失时回退到 `/proc`、`uname -n` 或空字段，不再因单个工具缺失使整次探测失败。新增 `evaluateProbe`，将认证失败、身份与内核信息缺失、SSH banner 超时分开归类；只有缺失的命令本身是 shell 时才提示缺少 shell。隧道 sshd 探测也在缺少 `awk` 或 `grep` 时保持静默或留空。
+
+### 验证
+
+- **免主机回归**：2027-01-02 在本机 Windows 以 `dsh-ssh-vault@2.13.0` 运行 `npm test`，退出码 0：**29 个测试脚本、1,114 项通过、0 失败**；`remote-job` 两个依赖 Linux shell 的用例在 Windows 跳过，另在 WSL Ubuntu 22.04 用 `DSH_TEST_WSL=1` 运行通过（3 项全部通过，去重后共覆盖 1,116 项）。与 CI 同款的已跟踪文件密钥扫描通过。
+- **范围**：本次发版未使用真实远端主机或桌面 GUI 点击验证，依赖本地回归套件（含回环 SSH 与 WSL 脱离任务测试）。独立仓库 `dsh-vm-control` 不属于本次发行。
+
 ## [2.12.0] - 2026-12-29
 
 - 搭配 dsh-vm-control 1.7.0，可将虚拟机关联到已有主机，或在保险库表单中新建主机并关联。可查看 VMware Tools 状态，启动后可等待 SSH 就绪并核对主机密钥。检查过程不会登录虚拟机。

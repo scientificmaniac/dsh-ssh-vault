@@ -1,6 +1,6 @@
 {
   "name": "dsh-ssh-vault",
-  "version": "2.12.0",
+  "version": "2.13.0",
   "type": "module",
   "description": "Encrypted SSH and FTP site vault with model-facing SSH / FTP / FTPS / SFTP tools for the DeepSeek Harness — Windows only",
   "os": [
@@ -31,7 +31,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node test/platform.mjs && node test/diagnose.mjs && node test/remote-os.mjs && node test/remote-files.mjs && node test/remote-editor.mjs && node test/workspace-files.mjs && node test/resumable.mjs && node test/unit.mjs && node test/ftp-unit.mjs && node test/rsync-unit.mjs && node test/sync-unit.mjs && node test/ftp-e2e.mjs && node test/ftp-host.mjs && node test/background.mjs && node test/task-center.mjs && node test/access.mjs && node test/interactive.mjs && node test/tunnel-unit.mjs && node test/vault-api.mjs && node test/i18n.mjs && node test/diagnostics.mjs && node test/vm-control-compat.mjs && node test/host-apply.mjs && node test/client-smoke.mjs && node test/client-render.mjs && node test/vm-editor.mjs && node test/vm-links.mjs && node test/features.mjs",
+    "test": "node test/platform.mjs && node test/diagnose.mjs && node test/remote-job.mjs && node test/remote-os.mjs && node test/remote-files.mjs && node test/remote-editor.mjs && node test/workspace-files.mjs && node test/resumable.mjs && node test/unit.mjs && node test/ftp-unit.mjs && node test/rsync-unit.mjs && node test/sync-unit.mjs && node test/ftp-e2e.mjs && node test/ftp-host.mjs && node test/background.mjs && node test/task-center.mjs && node test/access.mjs && node test/interactive.mjs && node test/tunnel-unit.mjs && node test/vault-api.mjs && node test/i18n.mjs && node test/diagnostics.mjs && node test/vm-control-compat.mjs && node test/host-apply.mjs && node test/client-smoke.mjs && node test/client-render.mjs && node test/vm-editor.mjs && node test/vm-links.mjs && node test/features.mjs",
     "test:desktop": "node test/desktop-loopback.mjs",
     "test:files:loopback": "node test/files-loopback.mjs",
     "test:loopback": "node test/ssh-loopback.mjs",

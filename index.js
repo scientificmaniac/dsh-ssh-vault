@@ -15,9 +15,9 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { changeAuth, externalAuth, hostOptions, jumpChain, manualProbe, selectHosts } from './lib/hosts.js'
-import { cachedRemoteOs, parseProbeOutput } from './lib/remote-os.js'
+import { cachedRemoteOs } from './lib/remote-os.js'
 import { createIdentityManager, deployScript, generateKey, managedKeys, checkManagedKey, revokeScript } from './lib/identity.js'
-import { batchDestinations, copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
+import { batchDestinations, checkLargeTransfer, copyWithRetry, fileHash, transferOptions, validateTransfer } from './lib/transfer.js'
 import { createSync, syncFields, validateSync } from './lib/rsync.js'
 import { createSyncDispatcher } from './lib/sync-group.js'
 import { openTerminal } from './lib/terminal.js'
@@ -49,9 +49,12 @@ import { assertSupportedPlatform } from './lib/platform.js'
 import {
   MAX_TIMEOUT_MS,
   buildDetachScript,
+  buildDetachStatus,
+  buildScriptFileRunner,
   buildSudoProbeCommand,
   buildWaitScript,
   ensureAskpass,
+  evaluateProbe,
   jumpRoute,
   promptHelper,
   looksLikeNaturalLanguage,
@@ -238,6 +241,7 @@ function renderRun(result) {
   // 如果当成完整结果读，会得出完全错误的结论；末尾的状态标记又可能被长输出淹没。
   if (result.timedOut === true) parts.push(t('err.incompleteTimeout'))
   else if (result.aborted === true) parts.push(t('err.incompleteCancelled'))
+  if (result.recovery) parts.push(result.recovery)
   if (out.length > 0) parts.push(out.replace(/\n+$/, ''))
   if (err.length > 0) parts.push(`[stderr]\n${err.replace(/\n+$/, '')}`)
   if (parts.length === 0) parts.push('(no output)')
@@ -288,8 +292,9 @@ function buildFullProbeScript(shell) {
     base,
     buildSudoProbeCommand(),
     'echo "##tools##$(for c in python3 python node docker systemctl firewall-cmd; do command -v $c >/dev/null 2>&1 && printf \'%s \' $c; done)"',
-    'echo "##disk##$(df -h / 2>/dev/null | tail -1)"',
-    'echo "##mem##$(free -m 2>/dev/null | awk \'NR==2{print $2" MB total, "$7" MB available"}\')"',
+    // 磁盘与内存采集同样按命令可用性保护：BusyBox 精简系统未必带 df/free/awk/tail。
+    'if command -v df >/dev/null 2>&1 && command -v tail >/dev/null 2>&1; then echo "##disk##$(df -h / 2>/dev/null | tail -1 2>/dev/null)"; else echo "##disk##"; fi',
+    'if command -v free >/dev/null 2>&1 && command -v awk >/dev/null 2>&1; then echo "##mem##$(free -m 2>/dev/null | awk \'NR==2{print $2" MB total, "$7" MB available"}\' 2>/dev/null)"; else echo "##mem##"; fi',
     // sshd 探测必须放在最后：它的脚本以 `exit 0` 收尾，放中间会把后面的命令全部截断。
     buildSshdProbeCommand(),
   ].join('\n')
@@ -862,16 +867,26 @@ export function apply(ctx, config = {}) {
    * @param signal - 工具调用的取消信号。
    * @returns 面向模型的文本。
    */
-  const runForeground = async (spec, exec) => {
+  const runForeground = async (spec, exec, detachId) => {
     const { signal } = exec
     const result = await withHostLock(spec.record.alias, () => audit.track('ssh_run', spec.record.alias, 'run', exec.agent?.id,
       () => runRemote({ ...spec, signal, onData: exec.preview })), signal)
+    if (result.timedOut || result.aborted || result.signal || result.exitCode === 255 || result.exitCode < 0) {
+      result.recovery = detachId ? t('ssh.checkDetached', { id: detachId }) : t('ssh.checkBeforeRetry')
+    }
     if (result.aborted) {
       const error = new Error(t('msg.cancelledWithOutput', { output: renderRun(result) }))
       error.name = 'AbortError'
       throw error
     }
     return { ok: result.exitCode === 0 && !result.timedOut, text: renderRun(result) }
+  }
+
+  const lastCheck = record => {
+    const test = observations.get(record.alias)
+    if (!test || test.revision !== vmRevision(record)) return ''
+    const os = test.ok && cachedRemoteOs(record)?.prettyName
+    return `  [SSH ${test.ok ? 'verified' : test.reason ?? 'unverified'} ${new Date(test.at).toISOString()}${os ? ' · ' + os : ''}]`
   }
 
   ctx.effect(() => ctx.tools.register(registerTool({
@@ -986,14 +1001,14 @@ export function apply(ctx, config = {}) {
         }
         return [
           `Saved SSH hosts (${hosts.length}) — credentials stay encrypted; key protection: ${await vaultKeyMode(vault)}`,
-          ...hosts.map((record) => describeHost(record, reveal)),
+          ...hosts.map((record) => describeHost(record, reveal) + lastCheck(record)),
         ].join('\n')
       }
       if (action === 'show') {
         const record = await requireHost(args.alias)
         allow(record, 'agent')
         const lines = [
-          `alias: ${record.alias}`,
+          `alias: ${record.alias}${lastCheck(record)}`,
           `address: ${reveal ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`}`,
           `account: ${reveal ? record.username : maskUser(record.username)}`,
           ...Object.entries(hostOptions(record)).filter(([k]) => k !== 'port').map(([k, v]) => `${k}: ${v}`),
@@ -1099,7 +1114,7 @@ export function apply(ctx, config = {}) {
       const result = await single(args, exec)
       return result.text
     }
-    if (args.run_in_background || args.detach) throw new Error('Batch runs must stay in the foreground.')
+    if (args.run_in_background || args.detach || args.detach_status !== undefined) throw new Error('Batch runs must stay in the foreground without detached jobs.')
     if (args.tag !== undefined && (typeof args.tag !== 'string' || !args.tag.trim())) throw new Error('An empty tag cannot select hosts.')
     const aliases = args.tag !== undefined ? selectHosts(await vault.list(), { tag: args.tag }).map((h) => h.alias) : args.hosts
     const plan = planBatch?.(aliases)
@@ -1111,7 +1126,8 @@ export function apply(ctx, config = {}) {
   const runTool = {
     name: 'ssh_run',
     terminal: true,
-    presentCall: (args) => terminalCall(args.command ?? args.command_array?.join(' ') ?? 'wait_for', args.host ?? args.hosts?.join(', ') ?? args.tag),
+    presentCall: (args) => terminalCall(args.command ?? args.script ?? args.command_array?.join(' ') ??
+      (args.detach_status ? `detach_status ${args.detach_status}` : 'wait_for'), args.host ?? args.hosts?.join(', ') ?? args.tag),
     presentResult: (_args, result) => terminalResult(result),
     description: 'Choose exactly one of host, hosts or tag. Run a shell command on each selected SSH host and return its stdout and stderr. '
       + 'The command runs through the remote shell named in the host record (bash by default, cmd or powershell for '
@@ -1120,7 +1136,9 @@ export function apply(ctx, config = {}) {
       + 'On POSIX targets the script is fed over stdin to a fixed `eval "$(cat)"` runner, so the command text '
       + 'never appears in the remote argv (pkill -f / ps | grep cannot match the shell). '
       + 'When the call times out or is cancelled, the result starts with an INCOMPLETE OUTPUT notice: the output may be missing '
-      + 'later parts and the remote command may still be running.',
+      + 'later parts and the remote command may still be running. Check logs, processes and containers before retrying. '
+      + 'For long installs, docker pull/load or E2E tests use run_in_background, or on Linux use detach with a stable detach_id and poll detach_status. '
+      + 'For complex POSIX commands pass script directly without nested sh -c wrappers.',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -1133,6 +1151,10 @@ export function apply(ctx, config = {}) {
         command: {
           type: 'string',
           description: 'Shell command to run on the remote host, written for that host\'s shell. Omit when command_array is given.',
+        },
+        script: {
+          type: 'string',
+          description: 'POSIX script body, executed as a private temporary file with the selected shell. Pass multiline text directly. Capture rc=$? immediately and exit "$rc" after logging. Replaces command.',
         },
         command_array: {
           type: 'array',
@@ -1202,7 +1224,7 @@ export function apply(ctx, config = {}) {
           required: ['path'],
           description: 'Wait for a remote condition instead of returning immediately: one call waits until the path exists, or until '
             + 'its content matches regex, then reports the matched line. Replaces `sleep` + read-the-log polling. Combine with '
-            + 'run_in_background so the wait itself costs no foreground call. When wait_for is given, command may be omitted.',
+            + 'run_in_background so the wait itself costs no foreground call. Use wait_for by itself without a command.',
           properties: {
             path: {
               type: 'string',
@@ -1224,9 +1246,15 @@ export function apply(ctx, config = {}) {
         },
         detach: {
           type: 'boolean',
-          description: 'Run the command on the remote host under setsid, detached from this SSH session, with output redirected to a '
-            + 'file under /tmp; returns the pid and log path immediately. Use it for upgrades, disk work, or scans that outlive one '
-            + 'connection: the remote process survives a dropped link or a cancelled call, and you can inspect it later.',
+          description: 'Linux with nohup and setsid. Launch command or script independently of SSH. Returns ID, PID, log and exit file under /tmp. Do not add &. Use detach_status to check completion.',
+        },
+        detach_id: {
+          type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$',
+          description: 'With detach=true, choose a unique stable ID before launch so a lost response can be recovered. An existing ID blocks another launch while its job directory exists. Defaults to a UUID.',
+        },
+        detach_status: {
+          type: 'string', pattern: '^[A-Za-z0-9_-]{1,64}$',
+          description: 'Check the ID on the same host with the same sudo privileges, without starting anything. Returns state, final exit_code if known and the last 40 lines (up to 16 KiB). Omit command, script and detach.',
         },
       },
     },
@@ -1238,33 +1266,36 @@ export function apply(ctx, config = {}) {
   const runOne = async (args, exec) => {
     const wantsWait = args.wait_for !== undefined && args.wait_for !== null
     const commandArray = Array.isArray(args.command_array) && args.command_array.length > 0 ? args.command_array : undefined
-    const commandText = typeof args.command === 'string' && args.command.trim().length > 0 ? args.command : undefined
-    if (wantsWait === false && commandArray === undefined && commandText === undefined) {
-      throw new Error('command (or command_array) must be a non-empty value, unless wait_for is given.')
+    const commandText = args.script ?? args.command
+    const checking = args.detach_status !== undefined
+    if ([args.command, args.script, args.command_array, args.wait_for, args.detach_status].filter(v => v !== undefined).length !== 1
+      || (!checking && !wantsWait && !commandArray && (typeof commandText !== 'string' || !commandText.trim()))) {
+      throw new Error('Pass exactly one non-empty command, script, command_array, wait_for or detach_status.')
     }
-    if (commandArray !== undefined && commandText !== undefined) {
-      throw new Error('Pass either command or command_array, not both.')
-    }
-    // wait_for 与 detach 都会重写远端脚本，不接受数组形态。
-    if ((wantsWait && commandArray) || (args.detach === true && commandText === undefined)) {
-      throw new Error('wait_for and detach need a command string, not command_array.')
+    if (args.detach_id !== undefined && args.detach !== true) throw new Error('detach_id requires detach=true.')
+    if ((args.detach && (checking || wantsWait || commandArray)) || ((checking || args.detach) && args.run_in_background)) {
+      throw new Error('Use detach only with command or script. Run detach and detach_status separately from run_in_background.')
     }
     const record = await requireHost(args.host)
     allow(record, 'agent', 'command', (args.sudo === true || typeof args.sudo === 'string') && 'sudo')
     const notes = []
-    const kind = shellKind(pickShell(record.shell, args.shell))
-    const workdir = typeof args.workdir === 'string' && args.workdir.trim().length > 0 ? args.workdir.trim()
+    const shell = pickShell(record.shell, args.shell)
+    const kind = shellKind(shell)
+    if (kind !== 'posix' && (checking || args.detach || args.script !== undefined || wantsWait)) {
+      throw new Error('script, detach, detach_status and wait_for require a POSIX shell.')
+    }
+    const workdir = checking ? undefined : typeof args.workdir === 'string' && args.workdir.trim().length > 0 ? args.workdir.trim()
       : kind === 'cmd' ? undefined : workspaces.defaultPath(exec.agent?.session, 'host', record.alias)
         ?.replace(/^\/([A-Za-z]:\/)/, kind === 'powershell' ? '$1' : '$&')
 
     // 手写 `sudo -S`：提醒一次，口令其实不必进命令文本。
-    if (args.sudo !== true && typeof args.command === 'string' && /sudo\s+-S/.test(args.command)) {
+    if (args.sudo !== true && typeof commandText === 'string' && /sudo\s+-S/.test(commandText)) {
       notes.push(t('note.sudoInline'))
     }
 
     // 会改账户或锁定策略的命令：先把风险说清楚，再执行。
-    if (typeof args.command === 'string'
-      && /net\s+accounts|account\s*lockout|lockout\s*threshold|net\s+user\s+\S+\s+\/active:no|usermod\s+-L|passwd\s+-l|faillock/i.test(args.command)) {
+    if (typeof commandText === 'string'
+      && /net\s+accounts|account\s*lockout|lockout\s*threshold|net\s+user\s+\S+\s+\/active:no|usermod\s+-L|passwd\s+-l|faillock/i.test(commandText)) {
       notes.push(t('note.accountLockRisk'))
     }
 
@@ -1272,6 +1303,7 @@ export function apply(ctx, config = {}) {
 
     // 等待条件与远端脱离都只是「换一段远端脚本」，其余流程完全一致。
     let command = commandText
+    let detachId
     let callTimeoutMs = normalizeTimeout(args.timeoutMs)
     if (wantsWait) {
       const waitTimeoutMs = Number.isFinite(args.wait_for.timeoutMs) ? args.wait_for.timeoutMs : 600000
@@ -1284,10 +1316,13 @@ export function apply(ctx, config = {}) {
       // 别让调用自身的超时先于等待条件生效。
       callTimeoutMs = Math.min(waitTimeoutMs + 15000, MAX_TIMEOUT_MS)
     } else if (args.detach === true) {
-      command = buildDetachScript({
-        command: args.command,
-        token: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
-      })
+      detachId = args.detach_id ?? crypto.randomUUID()
+      command = buildDetachScript({ command: commandText, token: detachId, shell })
+    } else if (checking) {
+      detachId = args.detach_status
+      command = buildDetachStatus(detachId)
+    } else if (args.script !== undefined) {
+      command = buildScriptFileRunner({ command: commandText, shell })
     }
 
     if (args.run_in_background === true) {
@@ -1326,7 +1361,7 @@ export function apply(ctx, config = {}) {
       loginShell: args.login_shell === true,
       workdir,
       shell: args.shell,
-    }, exec)
+    }, exec, detachId)
   }
   ctx.effect(() => ctx.tools.register(registerTool(runTool)))
 
@@ -1352,6 +1387,7 @@ export function apply(ctx, config = {}) {
     const cwd = exec.agent?.session?.header?.cwd
     const local = rsync ? resolve(cwd ?? process.cwd(), args.local)
       : isAbsolute(args.local) || cwd === undefined ? args.local : resolve(cwd, args.local)
+    await checkLargeTransfer(args, local)
     // 下载时自动创建本地父目录。scp 自己不会建，原先用户必须先手工 mkdir 一次，
     // 而且那时候失败信息还会把原因引向"远端路径不存在"。
     if (!rsync && args.direction === 'download') {
@@ -1442,6 +1478,7 @@ export function apply(ctx, config = {}) {
     presentResult: (_args, result) => terminalResult(result),
     description: 'Use method=rsync for block deltas. Two-way directory sync uses direction=bidirectional, recursive=true and dry_run=true. For multiple hosts give each a separate directory such as work/{host}. Resolve conflicts, preview again, then obtain approval before confirm_sync. Background preview and execution use job_output. '
       + 'Choose one of host, hosts, tag. Batch uploads send one local source to each host. Batch downloads require {host} in local, e.g. "logs/{host}/app.log". One-way batches are foreground only. '
+      + 'For large images prefer a direct remote pull. Single files >=256 MiB (upload size or download expected_bytes) require explicit run_in_background or timeoutMs. Prefer background with verify=true. '
       + 'Relative local paths resolve against the session working directory. The host is addressed by vault alias, '
       + 'and the connection address, account, and password come from the encrypted vault.',
     parameters: {
@@ -2307,11 +2344,15 @@ export function apply(ctx, config = {}) {
     },
   })))
 
-  const rememberTest = (alias, revision, ok, kind) => {
+  const rememberTest = (alias, revision, ok, kind, reason) => {
     if (!revision || vault.locked) return
-    observations.set(alias, { revision, ok, kind, at: Date.now() })
+    observations.set(alias, { revision, ok, kind, reason, at: Date.now() })
     if (observations.size > 512) observations.delete(observations.keys().next().value)
   }
+
+  // A TCP accept or even a successful forced command is not a system probe.
+  // 认证失败与「已连接但身份/内核采集失败」由 evaluateProbe 区分，各自给出对应建议。
+  const checkProbe = evaluateProbe
 
   const probeOne = async (args, exec) => {
     const record = await requireHost(args.host)
@@ -2326,18 +2367,19 @@ export function apply(ctx, config = {}) {
       signal: exec.signal,
     })), exec.signal)
     if (result.aborted) throw new Error(t('err.probeCancelled', { output: renderRun(result) }))
-    const reachable = result.exitCode === 0 && !result.timedOut
-    if (!reachable && !args.bindAddress) rememberTest(record.alias, vmRevision(record), false, 'probe')
+    const { parsed, reason, detail } = checkProbe(result, cachedRemoteOs(record))
+    if (!parsed && !args.bindAddress) rememberTest(record.alias, vmRevision(record), false, 'probe', reason)
     const endpoint = revealByDefault ? `${record.host}:${record.port}` : `${maskHost(record.host)}:${record.port}`
     const account = revealByDefault ? record.username : maskUser(record.username)
     const route = connection.record[jumpRoute]?.hops.map((hop) => hop.record.alias).reverse()
     const via = route?.length ? `\nRoute: ${[...route, record.alias].join(' → ')}` : ''
-    const header = reachable
-      ? `Connected to ${record.alias} (${endpoint}, ${account}, ${record.auth?.type ?? 'agent'}, shell ${effectiveShell}; vault key protection: ${await vaultKeyMode(vault)})${via}`
-      : `Could not verify ${record.alias}${via}`
-    if (reachable !== true) return { ok: false, text: [header, renderRun(result)].join('\n') }
-
-    const { facts, detectedOs } = parseProbeOutput(result.stdout, cachedRemoteOs(record))
+    if (!parsed) {
+      if (detail) result.notes = result.notes.filter(note => note !== detail)
+      const output = result.exitCode === 0 && !result.timedOut ? '[exit code: 1]' : renderRun(result)
+      return { ok: false, text: [`Could not verify ${record.alias}${via}`, detail, output].filter(Boolean).join('\n') }
+    }
+    const header = `Connected to ${record.alias} (${endpoint}, ${account}, ${record.auth?.type ?? 'agent'}, shell ${effectiveShell}; vault key protection: ${await vaultKeyMode(vault)})${via}`
+    const { facts, detectedOs } = parsed
     const sudo = parseSudoProbe(result.stdout)
     const posix = shellKind(effectiveShell) === 'posix'
     const forwarding = posix
@@ -2394,7 +2436,7 @@ export function apply(ctx, config = {}) {
     presentResult: (_args, result) => terminalResult(result),
     description: 'Choose exactly one of host, hosts or tag. Check each saved SSH host is reachable and report what the remote system is. '
       + 'It adapts to the host record\'s shell, so it works for both Linux and Windows targets. '
-      + 'Use it before the first real command on a host, or when a command fails in a way that suggests connectivity or authentication problems. '
+      + 'Use it before the first real command. TCP success alone cannot verify SSH. If a saved address looks stale, check VM identity and the host key before changing it. '
       + 'On POSIX targets it also records sudo capability, the sshd forwarding policy, common tools and disk/memory into the host '
       + 'metadata, and later ssh_run and ssh_tunnel calls reuse that instead of probing again.',
     parameters: {
@@ -2645,7 +2687,7 @@ export function apply(ctx, config = {}) {
    */
   const probeHost = async (alias, timeoutMs, refreshOs = true) => {
     let revision
-    const remember = ok => rememberTest(alias, revision, ok, refreshOs ? 'test' : 'batch')
+    const remember = (ok, reason) => rememberTest(alias, revision, ok, refreshOs ? 'test' : 'batch', reason)
     try {
       const record = await requireHost(alias)
       allow(record, 'command')
@@ -2656,8 +2698,8 @@ export function apply(ctx, config = {}) {
       const detectOs = refreshOs || !record.detectedOs || !cached
       const command = probeCommand(record.shell, { detectOs })
       const result = await withHostLock(record.alias, () => runRemote({ ...connection, command }))
-      if (result.exitCode === 0 && !result.timedOut && !result.aborted) {
-        const parsed = parseProbeOutput(result.stdout, cached)
+      const { parsed, reason, detail: advice } = checkProbe(result, cached)
+      if (parsed) {
         const detectedOs = (detectOs && parsed.detectedOs) || cached
         if (detectedOs) parsed.facts.os = detectedOs.prettyName
         const detail = Object.entries(parsed.facts).filter(([, value]) => value)
@@ -2673,15 +2715,15 @@ export function apply(ctx, config = {}) {
         remember(true)
         return { ok: true, detail, detectedOs, notes, exitCode: 0 }
       }
-      remember(false)
+      remember(false, reason)
       return {
         ok: false,
         // 超时常常意味着"主机活着但 SSH 端口不通"或"地址变了"，而不是命令本身失败；
         // 退回一句 (no output) 会把这个区别抹掉，让人以为是插件的问题。
-        detail: (result.stderr ?? '').trim() || (result.timedOut === true
+        detail: [advice, (result.stderr ?? '').trim() || (result.timedOut === true
           ? t('probe.timeoutDetail', { ms: normalizeTimeout(timeoutMs) })
-          : '(no output)'),
-        notes: result.notes ?? [],
+          : '')].filter(Boolean).join('\n') || '(no output)',
+        notes: (result.notes ?? []).filter(note => note !== advice),
         exitCode: result.exitCode,
       }
     } catch (error) {

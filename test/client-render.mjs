@@ -380,6 +380,10 @@ const terminal = registrations.find((item) => item.options.key === 'ssh_run').co
 stateQueue = [{ id: 'call-123', text: 'preview only' }]
 const liveRow = terminal({ callId: 'call-123', block: { name: 'ssh_run', argsRaw: '{"host":"db"}' } })
 check('运行卡片渲染该调用的实时输出', textsOf(liveRow).includes('preview only'))
+for (const [args, title] of [[{ script: 'echo script' }, 'echo script'], [{ detach_status: 'build' }, 'detach_status build']]) {
+  const row = terminal({ block: { name: 'ssh_run', argsRaw: JSON.stringify(args) } })
+  check('终端显示脚本和查询标题 ' + title, textsOf(row).join(' ').includes(title))
+}
 stateQueue = [{ id: 'old', text: 'stale preview' }]
 const final = terminal({ callId: 'call-123', block: { kind: 'tool', call: { name: 'ssh_run', argsRaw: '{}' }, content: [{ type: 'text', text: 'final output' }] } })
 check('结束后切换到最终输出', textsOf(final).includes('final output') && !textsOf(final).includes('stale preview'))

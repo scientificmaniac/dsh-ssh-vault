@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { cachedRemoteOs, detectRemoteOs, osIcons, parseProbeOutput } from '../lib/remote-os.js'
-import { parseProbeFacts, probeCommand, resolveShellInvocation } from '../lib/ssh.js'
+import { parseProbeFacts, probeCommand, resolveShellInvocation, evaluateProbe } from '../lib/ssh.js'
+import { t as translate } from '../lib/i18n.js'
 
 test('Linux prefers exact ID over ordered ID_LIKE tokens and treats names as data', () => {
   const output = [
@@ -106,4 +107,121 @@ test('POSIX probe reads release files by precedence, handles missing files and d
   assert.deepEqual(run(), { icon: 'ubuntu', prettyName: 'Ubuntu $(echo wrong)' })
   assert.deepEqual(run('Darwin'), { icon: 'macos', prettyName: 'macOS 15.1' })
   assert.equal(run('FreeBSD').icon, 'freebsd')
+})
+
+test('POSIX probe falls back to /proc when hostname and other tools are missing (BusyBox/iStoreOS regression)', async (t) => {
+  const bin = process.platform === 'win32' ? join(process.env.ProgramFiles, 'Git', 'usr', 'bin') : '/bin'
+  const shells = [
+    // 直接用 usr/bin 下的 bash，Git 的 bin/bash.exe 包装器会在 PATH 为空时自动补回 Git 工具目录。
+    process.platform === 'win32' ? join(bin, 'bash.exe') : '/bin/sh',
+    join(bin, process.platform === 'win32' ? 'dash.exe' : 'dash'),
+  ].filter(existsSync)
+  if (shells.length === 0) return t.skip('No POSIX shell installed')
+  const bareEnv = { ...process.env }
+  for (const key of Object.keys(bareEnv)) if (key.toLowerCase() === 'path') delete bareEnv[key]
+  Object.assign(bareEnv, { PATH: '', ENV: '', BASH_ENV: '', USER: 'root', LOGNAME: 'root' })
+  const cwd = await mkdtemp(join(tmpdir(), 'vault-busybox-'))
+  t.after(() => rm(cwd, { recursive: true, force: true }))
+  const command = probeCommand('ash').replaceAll('/etc/os-release', './etc-release')
+    .replaceAll('/usr/lib/os-release', './lib-release').replaceAll('/etc/redhat-release', './redhat-release')
+    .replaceAll('/proc/sys/kernel/hostname', './proc-hostname').replaceAll('/proc/sys/kernel/osrelease', './proc-osrelease')
+  await writeFile(join(cwd, 'etc-release'), 'NAME="iStoreOS"\nID="istoreos"\nID_LIKE="lede openwrt"\nPRETTY_NAME="iStoreOS 25.12.7"\n')
+  // 故意不带结尾换行：/proc 文件没有换行时 read 返回非 0，也不应丢掉已读到的内容。
+  await writeFile(join(cwd, 'proc-hostname'), 'iStoreOS')
+  await writeFile(join(cwd, 'proc-osrelease'), '6.12.122 aarch64')
+  for (const shell of shells) {
+    const input = "id() { echo root; }\nhostname() { return 127; }\n"
+      + 'uname() { case "$1" in -s) echo Linux;; -rm) echo "6.12.122 aarch64";; -n) echo hostname-from-uname;; *) echo Linux;; esac; }\n'
+      + command + '\n'
+    const normal = spawnSync(shell, ['-s'], { cwd, input, encoding: 'utf8', windowsHide: true,
+      env: { ...process.env, ENV: '', BASH_ENV: '' }, timeout: 5000 })
+    if (normal.stderr?.includes('NtCreateDirectoryObject')) return t.skip('Git Bash blocked by Windows sandbox')
+    assert.equal(normal.status, 0, normal.stderr)
+    assert.equal(normal.stderr, '')
+    const parsed = parseProbeOutput(normal.stdout)
+    assert.equal(parsed.facts.identity, 'root@iStoreOS')
+    assert.equal(parsed.facts.kernel, 'Linux 6.12.122 aarch64')
+    assert.deepEqual(parsed.detectedOs, { icon: 'openwrt', prettyName: 'iStoreOS 25.12.7' })
+    assert.match(parsed.facts.cwd, /vault-busybox-/)
+    const evaluated = evaluateProbe({ exitCode: normal.status, stdout: normal.stdout, stderr: normal.stderr,
+      timedOut: false, aborted: false, category: 'none' }, undefined)
+    assert.ok(evaluated.parsed, JSON.stringify(evaluated))
+    assert.equal(evaluated.parsed.facts.identity, 'root@iStoreOS')
+
+    // 完全清空 PATH：id/hostname/uname/uptime 全部不存在，只依靠 shell 内建命令与 /proc 回退。
+    const bare = spawnSync(shell, ['-s'], { cwd, input: command + '\n', encoding: 'utf8', windowsHide: true,
+      env: bareEnv, timeout: 5000 })
+    assert.equal(bare.status, 0, bare.stderr)
+    assert.equal(bare.stderr, '')
+    const bareParsed = parseProbeOutput(bare.stdout)
+    assert.equal(bareParsed.facts.identity, 'root@iStoreOS')
+    assert.equal(bareParsed.facts.kernel, 'Linux 6.12.122 aarch64')
+    assert.equal(bareParsed.facts.uptime, '')
+    assert.deepEqual(bareParsed.detectedOs, { icon: 'openwrt', prettyName: 'iStoreOS 25.12.7' })
+    assert.match(bareParsed.facts.cwd, /vault-busybox-/)
+  }
+
+  // 身份回退也不可用时：脚本仍以 0 退出且无 not found 噪音，评估为「已连接但采集失败」，不是认证失败。
+  await unlink(join(cwd, 'proc-hostname'))
+  const noIdentity = spawnSync(shells[0], ['-s'], { cwd, input: command + '\n', encoding: 'utf8', windowsHide: true,
+    env: bareEnv, timeout: 5000 })
+  assert.equal(noIdentity.status, 0, noIdentity.stderr)
+  assert.equal(noIdentity.stderr, '')
+  assert.match(noIdentity.stdout, /^##identity## root@$/m)
+  const missing = evaluateProbe({ exitCode: 0, stdout: noIdentity.stdout, stderr: '', timedOut: false, aborted: false, category: 'none' }, undefined)
+  assert.equal(missing.reason, 'missing identity/kernel')
+  assert.equal(missing.detail, translate('ssh.missingFacts'))
+  assert.notEqual(missing.detail, translate('ssh.authFailed'))
+})
+
+test('evaluateProbe separates SSH authentication failures from system info collection failures', () => {
+  const output = [
+    '##identity## root@iStoreOS', '##kernel## Linux 6.12.122 aarch64',
+    '##release##NAME="iStoreOS"', '##release##ID="istoreos"', '##release##ID_LIKE="lede openwrt"',
+    '##release##PRETTY_NAME="iStoreOS 25.12.7"', '##uptime## ', '##cwd## /root',
+  ].join('\n')
+  const ok = evaluateProbe({ exitCode: 0, stdout: output, stderr: 'ash: hostname: not found\n',
+    timedOut: false, aborted: false, category: 'none' }, undefined)
+  assert.equal(ok.parsed.facts.identity, 'root@iStoreOS')
+  assert.deepEqual(ok.parsed.detectedOs, { icon: 'openwrt', prettyName: 'iStoreOS 25.12.7' })
+
+  for (const stderr of [
+    'root@192.0.2.50: Permission denied (publickey).',
+    'root@192.0.2.50: Permission denied, please try again.',
+  ]) {
+    const auth = evaluateProbe({ exitCode: 255, stdout: '', stderr, timedOut: false, aborted: false }, undefined)
+    assert.equal(auth.reason, 'auth failed', stderr)
+    assert.equal(auth.detail, translate('ssh.authFailed'), stderr)
+  }
+  const authCategorised = evaluateProbe({ exitCode: 255, stdout: '', stderr: 'Permission denied (publickey).',
+    timedOut: false, aborted: false, category: 'auth' }, undefined)
+  assert.equal(authCategorised.reason, 'auth failed')
+
+  const missing = evaluateProbe({ exitCode: 0, stdout: '##identity## root@\n##kernel## Linux 6.12.122 aarch64\n',
+    stderr: '', timedOut: false, aborted: false, category: 'none' }, undefined)
+  assert.equal(missing.reason, 'missing identity/kernel')
+  assert.equal(missing.detail, translate('ssh.missingFacts'))
+  assert.notEqual(missing.detail, authCategorised.detail)
+
+  const noKernel = evaluateProbe({ exitCode: 0, stdout: '##identity## root@iStoreOS\n##kernel## \n',
+    stderr: '', timedOut: false, aborted: false, category: 'none' }, undefined)
+  assert.equal(noKernel.reason, 'missing identity/kernel')
+
+  // 只有某个采集命令缺失的 stderr 时，非 0 退出也不能归类成认证失败或缺失 shell。
+  const singleTool = evaluateProbe({ exitCode: 255, stdout: '', stderr: 'ash: eval: line 0: hostname: not found\n',
+    timedOut: false, aborted: false }, undefined)
+  assert.equal(singleTool.reason, 'probe failed')
+  assert.equal(singleTool.detail, undefined)
+
+  const conn = evaluateProbe({ exitCode: 255, stdout: '', stderr: 'ssh: connect to host 192.0.2.50 port 22: Connection refused',
+    timedOut: false, aborted: false, category: 'connection' }, undefined)
+  assert.equal(conn.reason, 'connection failed')
+  assert.equal(conn.detail, translate('ssh.recheckHost'))
+  const timeout = evaluateProbe({ exitCode: null, stdout: '', stderr: '', timedOut: true, aborted: false, category: 'timeout' }, undefined)
+  assert.equal(timeout.reason, 'probe timeout')
+  assert.equal(timeout.detail, translate('ssh.recheckHost'))
+  const banner = evaluateProbe({ exitCode: 255, stdout: '', stderr: 'Connection timed out during banner exchange',
+    timedOut: false, aborted: false, category: 'connection' }, undefined)
+  assert.equal(banner.reason, 'banner timeout')
+  assert.equal(banner.detail, translate('ssh.bannerTimeout'))
 })

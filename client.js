@@ -4705,6 +4705,8 @@ window.__ModuleLoader__.load({
      * @returns 标题文本。
      */
     function sshHeadlineOf(call) {
+      if (call.name === 'ssh_run' && call.args.detach_status) return `detach_status ${call.args.detach_status}`
+      if (call.name === 'ssh_run' && typeof call.args.script === 'string') return call.args.script
       if (typeof call.args.command === 'string' && call.args.command.trim().length > 0) return call.args.command
       if (call.name === 'ssh_probe') return `ssh_probe ${String(call.args.host ?? call.args.hosts?.join(', ') ?? call.args.tag ?? '')}`
       if (call.name === 'ssh_tunnel') {

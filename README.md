@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.12.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-2.13.0-informational.svg)](package.json)
 [![Tests](https://img.shields.io/badge/tests-regression-brightgreen.svg)](test)
 
 </div>
@@ -26,7 +26,7 @@ Manage SSH hosts and FTP, FTPS and SFTP sites in DeepSeek Harness on Windows. Us
 | [Unified connection editor](#settings-ui) | Edit SSH hosts and FTP, FTPS or SFTP sites in one form, with fields for the chosen protocol and authentication method. Expand **Fingerprints and keys** to manage host fingerprints and login keys. |
 | [Terminal result cards](#model-facing-tools) | Cards show command output and failure status. The agent receives the full result, including diagnostic guidance from the plugin. |
 
-Version 2.12.0 adds optional VM linking with [dsh-vm-control 1.7.0](https://github.com/scientificmaniac/dsh-vm-control/releases/tag/v1.7.0). Open **SSH connection** in the VM details to link a host and check its SSH host key after startup. See the [changelog](CHANGELOG.md).
+Version 2.13.0 adds multi-line POSIX scripts, detached long-running jobs with recovery hints and `detach_status`, clearer host verification state with probe diagnostics for incomplete system information, and an explicit opt-in guard for large transfers. See the [changelog](CHANGELOG.md).
 
 ## Overview
 
@@ -151,7 +151,26 @@ Do not paste passwords into the conversation. A password entered in Settings goe
 
 Terminal cards show nonzero exit codes or termination signals alongside the title and keep command output in the body. The full tool result delivered to the agent retains the plugin's diagnostic guidance for failures.
 
-Conventions for `ssh_run`:
+### Verify the host and follow long jobs
+
+Use `ssh_probe` to check the account, hostname and OS. `ssh_hosts` list and show include the last check and timestamp for this revision of the record in the running plugin. Check again after edits or a vault lock. A TCP connection can succeed even when the SSH banner times out. For VMs, compare the NIC MAC in VM Control with the local ARP cache and verify the host key independently. Review address changes for linked VMs in VM Control. You can disable agent access to retired entries in connection security settings. The plugin never changes an address based on similar aliases or a timeout.
+
+`ssh_run` defaults to 120 seconds in the foreground. Use `run_in_background: true` with `job_output` for a host-managed job. On Linux, use `detach` to let the command continue after SSH disconnects. This requires `nohup`, `setsid` and `base64`. Pick an ID before starting so you can recover a lost launch response. These are two separate calls.
+
+```json
+{"host":"lab","workdir":"/srv/app","detach":true,"detach_id":"install-042","script":"pnpm install\nrc=$?\necho \"INSTALL_EXIT=$rc\"\nexit \"$rc\""}
+```
+
+```json
+{"host":"lab","detach_status":"install-042"}
+```
+
+- `script` writes multiline text with LF endings to a private temporary file for the selected POSIX shell. Pass the body directly without a nested `sh -c` or a trailing `&`. Choose one of `command`, `script`, `command_array`, `wait_for` and `detach_status`.
+- Query with the same host and privileges. `state=started` acknowledges launch, `running` indicates a live supervisor, and `finished` reports the actual `exit_code`. The query includes up to 40 log lines capped at 16 KiB. After a timeout or `unknown` state, check logs, processes and containers before retrying.
+- Use 1–64 ASCII letters, digits, underscores or hyphens for the ID. Omitting it generates a UUID. While `/tmp/.dsh-ssh-<UID>-<ID>` exists, the same account cannot reuse the ID. Normal completion removes the script. Clean up the log, PID and exit file after reviewing them. If the system removes the directory, status and duplicate protection are lost.
+- Prefer a direct, verified remote pull for large images. `ssh_transfer` checks the local upload size or the supplied download `expected_bytes`. At 256 MiB or more it asks for an explicit mode before copying. Prefer `run_in_background: true` with `verify: true` on one host. Set `run_in_background: false` or a positive `timeoutMs` for foreground transfers. Use `resume: true` only for a partial copy of the same file. Disable `normalize_eol` for large uploads to avoid buffering the entire file. The size check excludes directories and rsync.
+
+### Command execution
 
 - **Explicit shell wrapping.** POSIX targets run through `bash --norc -c 'eval "$(cat)"'`: the script is fed over stdin and evaluated inside the target shell, so it is still parsed exactly once by bash (not by the remote login shell), yet the command text never appears in argv — a `pkill -f` pattern cannot match the shell that runs it, and there is no temp file to leak. `login_shell: true` switches to `bash -l -c`. The returned `remoteShell` states what was actually used.
   `--norc` is not cosmetic: RHEL/CentOS builds of bash carry the `SSH_SOURCE_BASHRC` patch, so a **non-interactive** bash inside an SSH session still sources `~/.bashrc`; one failing `source` line there puts noise on the stderr of every command and derails failure diagnosis.
@@ -471,7 +490,7 @@ Host-side services are reached through `ctx.inject` as optional dependencies; a 
 | Tool | Key parameters |
 | --- | --- |
 | `ssh_hosts` | `action` required (list / show / add / update / remove / known / scan / trust / forget / audit); `reveal` controls whether address and account are masked |
-| `ssh_run` | `host` / `hosts` / `tag` + `command` / `wait_for`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
+| `ssh_run` | `host` / `hosts` / `tag` + `command` / `script` / `command_array` / `wait_for` / `detach_status`, `detach`, `detach_id`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
 | `ssh_transfer` | `host` / `hosts` / `tag`, `direction`, `local`, `remote`, `concurrency`, `recursive`, `flatten`, `verify`, `resume`, `limit_kbps`, `retries`, `expected_bytes`, `method`, `dry_run`, `conflict`, `resolutions`, `confirm_sync` |
 | `ssh_probe` | `host` / `hosts` / `tag`, `concurrency`, `timeoutMs`, `bindAddress`, `shell` |
 | `ssh_tunnel` | `action` (start / list / resume / stop), `host`, `forwards`, `persist`, `id` |

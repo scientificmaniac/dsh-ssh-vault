@@ -184,15 +184,16 @@ report('wait_for 超时以 124 退出且不吞掉说明',
   `exit=${waitTimedOut.exitCode} err=${JSON.stringify(waitTimedOut.stderr.trim())}`)
 
 // —— 11. detach：远端脱离会话运行，本地立即返回 ——
-await call(kaliRecord, 'rm -f /tmp/dsh-detach-done /tmp/.dsh-ssh-livetest.log /tmp/.dsh-ssh-livetest.pid')
+await call(kaliRecord, 'rm -f /tmp/dsh-detach-done')
+const detachId = crypto.randomUUID()
 const detachStarted = Date.now()
 const detached = await call(kaliRecord, buildDetachScript({
   command: 'sleep 4; echo DETACH_DONE > /tmp/dsh-detach-done',
-  token: 'livetest',
+  token: detachId,
 }))
 const detachElapsed = Date.now() - detachStarted
 report('detach 立即返回并给出 pid 与日志',
-  detached.exitCode === 0 && detached.stdout.includes('已在远端后台启动') && detached.stdout.includes('.dsh-ssh-livetest.log'),
+  detached.exitCode === 0 && detached.stdout.includes('state=started pid=') && detached.stdout.includes(detachId + '/output.log'),
   `耗时=${detachElapsed}ms out=${JSON.stringify(detached.stdout.trim().slice(0, 200))}`)
 report('detach 不阻塞等待命令结束', detachElapsed < 3500, `耗时=${detachElapsed}ms`)
 
@@ -202,7 +203,7 @@ const detachWait = await call(kaliRecord, buildWaitScript({
 report('detach 的远端进程在本地返回后继续跑完',
   detachWait.exitCode === 0 && detachWait.stdout.includes('目标已出现'),
   `exit=${detachWait.exitCode} out=${JSON.stringify(detachWait.stdout.trim())}`)
-await call(kaliRecord, 'rm -f /tmp/dsh-detach-done /tmp/dsh-wait-probe /tmp/.dsh-ssh-livetest.log /tmp/.dsh-ssh-livetest.pid')
+await call(kaliRecord, `dir="/tmp/.dsh-ssh-$(id -u)-${detachId}"; rm -f /tmp/dsh-detach-done /tmp/dsh-wait-probe "$dir"/{pid,exit,output.log}; rmdir "$dir"`)
 
 // —— 12. Windows 密钥认证 ——
 if (WIN.host && WIN.user && WIN.key) {

@@ -20,6 +20,12 @@ const notesFor = (stderr, timedOut = false, target = {}) => diagnose(
   { port: 22, timeoutMs: 1000, ...target },
 ).join('\n')
 
+for (const message of ['Connection timed out during banner exchange', 'banner exchange: Connection timed out']) {
+  const advice = notesFor(message)
+  check('TCP 成功但缺少 SSH banner', /SSH banner/.test(advice) && /ARP/.test(advice) && !advice.includes('网络不可达'), advice)
+}
+check('普通超时不能断言缺少 SSH banner', !notesFor('Connection timed out').includes('SSH banner'))
+
 // —— shell 翻译 ——
 // POSIX：argv 里只有固定的 `eval "$(cat)"`，命令文本经 stdin 传入；
 // 因此远程 ps 看不到命令文本，`pkill -f` 也不会再匹配到承载它的 shell。
@@ -120,6 +126,21 @@ check('归因 主机密钥变更', changed.includes('known_hosts'), changed)
 
 const missingShell = notesFor('bash: line 1: cmd.exe: command not found')
 check('归因 缺少 shell 指向 cmd/powershell', missingShell.includes('powershell'), missingShell)
+
+// —— 单项系统信息采集命令缺失不等于远端 shell 缺失或认证失败 ——
+for (const stderr of [
+  'ash: eval: line 0: hostname: not found',
+  'bash: line 1: hostname: command not found',
+  'sh: df: not found',
+  'zsh: command not found: free',
+]) {
+  const advice = notesFor(stderr)
+  check('单项命令缺失不误报缺少 shell: ' + stderr, !advice.includes('缺少指定的 shell'), advice)
+  check('单项命令缺失不误报认证失败: ' + stderr, !advice.includes('账号或口令不正确') && !advice.includes('认证失败'), advice)
+}
+const missingAsh = notesFor('bash: line 1: ash: command not found')
+check('归因 缺少 ash 仍提示 shell 缺失', missingAsh.includes('缺少指定的 shell'), missingAsh)
+check('归因 口令失败仍提示认证失败', wrongPassword.includes('认证失败'), wrongPassword)
 
 // —— sudo 未取到口令：本地问题，不是认证失败 ——
 const sudoNoTty = notesFor(

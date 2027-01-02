@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D20-brightgreen.svg)](package.json)
 [![DSH plugin](https://img.shields.io/badge/DeepSeek%20Harness-plugin-4f7cff.svg)](https://github.com/deepseek-ai)
-[![Version](https://img.shields.io/badge/version-2.12.0-informational.svg)](package.json)
+[![Version](https://img.shields.io/badge/version-2.13.0-informational.svg)](package.json)
 [![Tests](https://img.shields.io/badge/tests-regression-brightgreen.svg)](test)
 
 </div>
@@ -26,7 +26,7 @@
 | [统一连接编辑页](#设置界面) | SSH 主机与 FTP、FTPS、SFTP 站点共用表单，按认证方式或协议显示所需字段。主机指纹和密钥管理可在编辑页展开。 |
 | [终端结果卡片](#模型调用工具) | 卡片显示命令输出和失败状态，智能体收到的完整工具结果还包含插件生成的诊断建议。 |
 
-2.12.0 新增虚拟机关联。搭配 [dsh-vm-control 1.7.0](https://github.com/scientificmaniac/dsh-vm-control/releases/tag/v1.7.0) 使用时，可在虚拟机详情的「SSH 连接」中关联主机，并在启动后检查 SSH 主机密钥。详见[变更记录](CHANGELOG.zh-CN.md)。
+2.13.0 新增多行 POSIX 脚本执行、可脱离会话的长任务及恢复提示与 `detach_status` 查询；主机核对结果显示上次核对状态，系统信息采集不完整时给出更准确的探测诊断；大文件传输需显式确认后才放行。详见[变更记录](CHANGELOG.zh-CN.md)。
 
 ## 简介
 
@@ -151,7 +151,26 @@ dsh plugin --profile desktop list
 
 终端卡片将非零退出码或终止信号放在标题旁，将实际输出留在正文。失败时插件生成的诊断建议仍随完整工具结果提供给智能体。
 
-`ssh_run` 的几条约定：
+### 核对主机与跟踪长任务
+
+先用 `ssh_probe` 核对账号、主机名和系统。`ssh_hosts` 的 `list`、`show` 会显示当前插件进程中该版本记录的最近一次验证结果和时间。锁库或修改记录后要重新验证。TCP 连接成功仍可能等不到 SSH banner。遇到这种情况，可对照 VM Control 中虚拟机网卡的 MAC 和本机 ARP 缓存，再独立核对主机密钥。已绑定虚拟机请通过 VM Control 检查地址变化。确认旧记录不再使用后，可在连接安全设置里关闭智能体访问。插件不会根据相似别名或一次超时改写地址。
+
+`ssh_run` 前台默认等待 120 秒。普通后台任务可用 `run_in_background: true` 配合 `job_output`。需要在 SSH 断开后继续的 Linux 任务可用 `detach`，需要远端有 `nohup`、`setsid` 和 `base64`。先选好一个任务 ID，下面两次调用分别启动和查看任务。
+
+```json
+{"host":"lab","workdir":"/srv/app","detach":true,"detach_id":"install-042","script":"pnpm install\nrc=$?\necho \"INSTALL_EXIT=$rc\"\nexit \"$rc\""}
+```
+
+```json
+{"host":"lab","detach_status":"install-042"}
+```
+
+- `script` 将多行文本按 LF 写入私有临时文件，交给选定的 POSIX shell 执行。直接写脚本即可，避免再包一层 `sh -c`。无需给长任务追加 `&`。`command`、`script`、`command_array`、`wait_for`、`detach_status` 每次只选一项。
+- 用相同主机和提权方式查状态。`state=started` 表示已启动，`running` 表示进程仍在，`finished` 时以 `exit_code` 判断成败。查询会附上最后 40 行日志，最多 16 KiB。遇到超时或 `unknown`，先核对日志、进程和容器，再决定是否重试。
+- ID 支持 1–64 位英文字母、数字、下划线或连字符，省略时生成 UUID。只要远端 `/tmp/.dsh-ssh-<UID>-<ID>` 目录仍在，同一账号重复提交该 ID 就会被拒绝。脚本正常结束后移除，日志、PID 和退出码留在该目录，核验完可手动清理。系统清理临时目录后无法再查，也无法防止重启同一任务。
+- 对于镜像，优先让远端直接从可信来源拉取并校验。`ssh_transfer` 单文件上传会检查本地大小，下载使用调用方提供的 `expected_bytes`。达到 256 MiB 时，默认在传输前提示选择模式。单机推荐 `run_in_background: true` 配合 `verify: true`，明确选择前台可传 `run_in_background: false` 或正数 `timeoutMs`。仅对同一文件的部分副本使用 `resume: true`。大文件上传请关闭 `normalize_eol`，避免整文件读入内存。目录和 rsync 不做此检查。
+
+### 命令执行约定
 
 - **显式 shell 包装。** POSIX 目标默认用 `bash --norc -c 'eval "$(cat)"'`：脚本经 stdin 传入、由目标 shell 里的 `eval` 执行——仍然只由 bash 解析一次，不会落到远端登录 shell（fish/zsh）上被改写；但命令文本不再进入 argv，`pkill -f` 的模式串匹配不到承载它的 shell，也不会有临时文件残留。`login_shell: true` 改用 `bash -l -c`（需要 profile 里定义的 PATH 时）。返回里的 `remoteShell` 会说明这次实际用了什么。
   `--norc` 不是可有可无的：RHEL/CentOS 的 bash 打了 `SSH_SOURCE_BASHRC` 补丁，SSH 会话里**非交互** bash 也会 source `~/.bashrc`，用户 .bashrc 里一条失败的 source 就会让每条命令的 stderr 多一行噪声，进而干扰失败诊断。
@@ -471,7 +490,7 @@ flowchart TB
 | 工具名 | 参数要点 |
 | --- | --- |
 | `ssh_hosts` | `action` 必填（list / show / add / update / remove / known / scan / trust / forget / audit）；`reveal` 控制地址与账号是否脱敏 |
-| `ssh_run` | `host` / `hosts` / `tag` + `command` / `wait_for`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
+| `ssh_run` | `host` / `hosts` / `tag` + `command` / `script` / `command_array` / `wait_for` / `detach_status`, `detach`, `detach_id`, `concurrency`, `sudo`, `timeoutMs`, `run_in_background` |
 | `ssh_transfer` | `host` / `hosts` / `tag`, `direction`, `local`, `remote`, `concurrency`, `recursive`, `flatten`, `verify`, `resume`, `limit_kbps`, `retries`, `expected_bytes`, `method`, `dry_run`, `conflict`, `resolutions`, `confirm_sync` |
 | `ssh_probe` | `host` / `hosts` / `tag`, `concurrency`, `timeoutMs`, `bindAddress`, `shell` |
 | `ssh_tunnel` | `action` (start / list / resume / stop), `host`, `forwards`, `persist`, `id` |

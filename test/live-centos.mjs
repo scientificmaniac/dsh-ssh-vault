@@ -75,6 +75,7 @@ const SUDO_UPLOADMENT = `${ROOT_ONLY_DIR}/uploaded-regress.txt`
 const REMOTE_DIR_MERGE = '/tmp/dsh-centos-dir-merge'
 const REMOTE_DIR_NEST = '/tmp/dsh-centos-dir-nest'
 /** 本脚本在远端创建的全部临时文件，结束时要删干净（含 API 内部中转文件）。 */
+const jobId = crypto.randomUUID()
 const REMOTE_TEMP_FILES = [
   '/tmp/dsh-centos-roundtrip.txt',
   '/tmp/dsh-centos-crlf.txt',
@@ -84,10 +85,6 @@ const REMOTE_TEMP_FILES = [
   '/tmp/dsh-centos-mode.txt',
   '/tmp/dsh-centos-detach-done',
   SUDO_UPLOADMENT,
-  '/tmp/.dsh-ssh-centosregress.log',
-  '/tmp/.dsh-ssh-centosregress.pid',
-  '/tmp/.dsh-ssh-centosregress.log.done',
-  '/tmp/.dsh-ssh-centosregress.cmd.sh',
 ]
 
 // 临时测试账号的靶场前置条件（脚本不代为创建，避免在目标机上留下账号）：
@@ -218,6 +215,7 @@ const transfer = (extra) => transferFor(rootRecord, extra)
 async function cleanupRemote() {
   const script = [
     `rm -f ${REMOTE_TEMP_FILES.map(quotePosix).join(' ')}`,
+    `dir="/tmp/.dsh-ssh-$(id -u)-${jobId}"; if [ -d "$dir" ]; then rm -f "$dir"/{pid,exit,output.log}; rmdir "$dir"; fi`,
     `rm -rf ${[REMOTE_DIR_MERGE, REMOTE_DIR_NEST].map(quotePosix).join(' ')}`,
     'rm -f /tmp/.dsh-xfer-* /tmp/.dsh-ssh-sudo-*.sh 2>/dev/null',
     'echo "##cleanup##ok"',
@@ -434,18 +432,18 @@ try {
   )
 
   // —— 12/13. detach + wait_for：远端后台进程在本地返回后继续跑完 ——
-  await call(`rm -f /tmp/dsh-centos-detach-done /tmp/.dsh-ssh-centosregress.log /tmp/.dsh-ssh-centosregress.pid`)
+  await call('rm -f /tmp/dsh-centos-detach-done')
   const detachStarted = Date.now()
   const detached = await call(buildDetachScript({
     command: 'sleep 4; echo DETACH_DONE > /tmp/dsh-centos-detach-done',
-    token: 'centosregress',
+    token: jobId,
   }))
   const detachElapsed = Date.now() - detachStarted
   report(
     'detach 立即返回并给出 pid 与日志路径',
     detached.exitCode === 0
-    && detached.stdout.includes('已在远端后台启动')
-    && detached.stdout.includes('.dsh-ssh-centosregress.log'),
+    && detached.stdout.includes('state=started pid=')
+    && detached.stdout.includes(jobId + '/output.log'),
     `耗时=${detachElapsed}ms ${brief(detached)}`,
   )
   const waited = await call(buildWaitScript({

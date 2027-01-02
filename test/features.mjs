@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, truncate, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { withVaultLock } from '../lib/vault-lock.js'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,7 @@ import { buildTunnelArgs, checkForwards, parseSshdForwarding } from '../lib/tunn
 import { createIdentityManager, deployScript, generateKey, revokeScript } from '../lib/identity.js'
 import { hardenFilePermissions, resetFilePermissions } from '../lib/vault-api.js'
 import { Audit, LiveOutput, runBatch } from '../lib/operations.js'
-import { progressLine, batchDestinations, copyWithRetry, validateTransfer } from '../lib/transfer.js'
+import { checkLargeTransfer, progressLine, batchDestinations, copyWithRetry, validateTransfer } from '../lib/transfer.js'
 import { openTerminal, terminalArgs } from '../lib/terminal.js'
 
 const record = { alias: 'db', host: 'example.invalid', port: 2200, username: 'nobody', shell: 'bash', auth: { type: 'agent' } }
@@ -94,6 +94,43 @@ test('explicit agent clears password, private key and credential references, wit
   assert.equal((await post('list')).value.sites[0].authType, 'agent')
   await assert.rejects(tool('ssh_run', { host: 'db', tag: 'east', command: 'true' }), /exactly one/)
   await assert.rejects(tool('ssh_run', { hosts: ['db'], run_in_background: true, command: 'true' }), /foreground/)
+})
+
+test('script and detached job controls reject ambiguous commands before connecting', async t => {
+  const { tool } = harness(t, await scratch(t))
+  await tool('ssh_hosts', { action: 'add', ...record })
+  const run = args => tool('ssh_run', { host: 'db', ...args })
+  await assert.rejects(run({ script: 'false', command: 'true' }), /exactly one/)
+  await assert.rejects(run({ detach_status: 'test', script: 'true' }), /exactly one/)
+  await assert.rejects(run({ detach_status: '../x' }), /Invalid detach ID/)
+  await assert.rejects(run({ detach_id: 'test', command: 'true' }), /requires detach/)
+  await assert.rejects(run({ script: 'true', detach: true, run_in_background: true }), /separately/)
+  await assert.rejects(run({ wait_for: { path: '/tmp/x' }, detach: true }), /detach/)
+  await tool('ssh_hosts', { action: 'update', alias: 'db', shell: 'powershell' })
+  await assert.rejects(run({ script: 'echo 1' }), /POSIX/)
+  await assert.rejects(run({ detach_status: 'test' }), /POSIX/)
+})
+
+test('large transfers prompt before SSH or local directory creation and allow explicit modes', async t => {
+  const dir = await scratch(t)
+  const { tool } = harness(t, dir)
+  await tool('ssh_hosts', { action: 'add', ...record })
+  const local = join(dir, 'space here', 'image.tar')
+  const args = { host: 'db', direction: 'download', expected_bytes: 1024 ** 3, remote: '/tmp/image.tar', local }
+  await assert.rejects(tool('ssh_transfer', args), /1024 MiB.*run_in_background/)
+  assert.ok(!(await readdir(dir)).includes('space here'))
+  for (const override of [{ run_in_background: true }, { run_in_background: false }, { timeoutMs: 300000 },
+    { recursive: true }, { method: 'rsync' }, { expected_bytes: 256 * 1024 ** 2 - 1 }]) {
+    await checkLargeTransfer({ ...args, ...override }, local)
+  }
+  await writeFile(join(dir, 'small file'), 'small')
+  await checkLargeTransfer({ ...args, direction: 'upload' }, join(dir, 'small file'))
+  await mkdir(join(dir, 'space here'))
+  await writeFile(local, '')
+  await truncate(local, 256 * 1024 ** 2)
+  const upload = { ...args, expected_bytes: undefined, direction: 'upload' }
+  await assert.rejects(tool('ssh_transfer', upload), /256 MiB.*run_in_background/)
+  await assert.rejects(tool('ssh_transfer', { ...upload, normalize_eol: true, run_in_background: true }), /normalize_eol/)
 })
 
 test('jump references survive rename and reject missing hosts, deletion and cycles', async (t) => {

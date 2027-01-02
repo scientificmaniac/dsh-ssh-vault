@@ -6,6 +6,23 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project adheres to
 [Semantic Versioning](https://semver.org/).
 
+## [2.13.0] - 2027-01-02
+
+### Added
+
+- **Scripts and detached jobs**: `ssh_run` accepts `script` to run a multi-line POSIX script from a file, `detach: true` to start a long-running command or script in its own session and return a `detach_id`, and `detach_status` to read the state, exit code and log tail of that job from another SSH connection. Detached jobs are POSIX only, never re-execute the command on inspection, and reject malformed or duplicate IDs. See [Verify the host and follow long jobs](README.md#verify-the-host-and-follow-long-jobs).
+- **Host verification and recovery hints**: `ssh_hosts` `list` and `show` display the last verification result, its time and the detected system. A failed, timed-out or interrupted `ssh_run` result carries a recovery hint: query the job with `detach_status` when a `detach_id` exists, otherwise check the host before retrying.
+- **Large-transfer guard**: a single upload of 256 MiB or more, or a download whose `expected_bytes` is 256 MiB or more, must explicitly pass `run_in_background` or `timeoutMs`; such files using `upload` with `normalize_eol` are rejected. Recursive and rsync transfers are exempt.
+
+### Changed
+
+- **POSIX probes**: collection commands use `dsh_`-prefixed variables and guard optional tools (`hostname`, `uname`, `uptime`, `sw_vers`, `awk` and others); a missing tool falls back to `/proc`, `uname -n`, or an empty field instead of failing the whole probe. `evaluateProbe` classifies authentication failures, missing identity/kernel facts, and SSH banner timeouts separately, and missing-shell guidance appears only when the missing command is itself a shell. Tunnel sshd probing also stays silent or leaves fields empty when `awk` or `grep` is absent.
+
+### Verification
+
+- **Host-free regression**: on 2027-01-02, `npm test` exited 0 on the local Windows host as `dsh-ssh-vault@2.13.0`, with **29 test scripts, 1,114 checks passed and 0 failures**; the two Linux-only `remote-job` cases skipped there also passed in WSL Ubuntu 22.04 with `DSH_TEST_WSL=1` (3 passed, 1,116 unique checks in total). The tracked-file secret hygiene scan (same regex as CI) passed.
+- **Scope**: no real remote hosts or desktop GUI click-through were used for this release; verification relied on the local regression suites, including loopback SSH and WSL detached-job tests. The separate `dsh-vm-control` checkout is not part of this repository release.
+
 ## [2.12.0] - 2026-12-29
 
 - With dsh-vm-control 1.7.0, link a VM to an existing host or create one in the Vault editor. View VMware Tools status and optionally wait for SSH after startup. The check verifies the host key without logging in.
